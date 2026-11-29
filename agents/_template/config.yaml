@@ -1,0 +1,6 @@
+provider: auto
+model: null
+min_severity: info
+fail_on: error
+limits:
+  max_files: 50
