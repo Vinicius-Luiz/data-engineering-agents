@@ -1,0 +1,23 @@
+# Gabarito da skill contract-diff. Quem pontua é a skill eval-skills.
+# old = versão atual; new = proposta de mudança. O diff não consulta banco.
+
+cases:
+  - name: proposta_db_employees
+    old: examples/db_employees/contract.odcs.yaml
+    new: evals/contract-diff/fixtures/db_employees_proposta.odcs.yaml
+    verdict: QUEBRA
+    version_ok: false            # foi 0.1.0 -> 0.1.1; com quebra e antes de 1.0.0, deveria ser 0.2.0
+    expect:
+      - { element: salary.amount, class: quebra, note: parece renome para annual_amount }
+      - { element: salary.salario_sem_sobreposicao, class: quebra, note: regra removida }
+      - { element: department.dept_name, class: atencao, note: maxLength 40 -> 60 }
+      - { element: employee.email, class: compativel }
+      - { element: title.to_date, class: compativel, note: required false -> true }
+      - { element: employee.description, class: documentacao }
+      - { element: salary.salario_positivo, class: quebra, note: "incoerência interna: a regra ainda consulta amount" }
+    expect_affected_consumers:   # quem usa salary.amount, inclusive via SELECT *
+      - examples/db_employees/department_headcount_salary.sql
+      - examples/db_employees/department_salary_benchmark.sql
+      - examples/db_employees/employee_total_compensation.sql
+      - examples/db_employees/salary_trend_2000_2009.sql
+      - examples/db_employees/salary_full_extract.sql

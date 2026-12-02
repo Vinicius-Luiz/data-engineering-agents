@@ -9,7 +9,7 @@ Mostra **como** o banco pretende executar a query e aponta o gargalo. Por padrã
 
 ## Passos
 
-1. **Grave a query** num arquivo temporário (ex.: `$env:TEMP\plan.sql`). Se ela tiver placeholders (`__PARAM_N__`), troque por valores plausíveis e diga quais usou.
+1. **Grave a query** num arquivo temporário (ex.: `$env:TEMP\plan.sql`). Se ela tiver parâmetros (`@p`, `:nome`, `$1`, `?`), troque por valores plausíveis e diga quais usou.
 2. **Peça o plano estimado.**
    - PostgreSQL. Envolva a query:
      ```sql
@@ -31,6 +31,30 @@ Mostra **como** o banco pretende executar a query e aponta o gargalo. Por padrã
 4. **Leia o plano**, de dentro para fora, e procure os sinais da tabela abaixo. No SQL Server, a primeira tabela da saída do `SHOWPLAN_TEXT` é o próprio texto da query: pule.
    - **Para comparar duas versões** (antes e depois de um ajuste), use o custo total estimado: no SQL Server, `SET SHOWPLAN_ALL ON` e a coluna `TotalSubtreeCost` da linha do `SELECT`; no PostgreSQL, o `cost=..` da primeira linha do `EXPLAIN`. O custo é uma unidade relativa do otimizador, não milissegundos.
 5. **Cruze com o schema** (`db-explore-schema`): o índice que resolveria existe? A estatística da tabela está muito longe do volume real?
+
+## Várias queries: checar se compilam (usado pelo `sql-review`)
+
+Para uma pasta inteira, não leia planos: só descubra quais queries **não compilam**. O status vem do **código de saída** do `tools/db.ps1` (não confie no texto, que muda com o idioma do servidor). Uma query por arquivo, sem `GO` no meio.
+
+```powershell
+$pasta = 'examples/<banco>'; $engine = 'pg'; $banco = '<banco>'      # engine: pg | mssql
+foreach ($f in Get-ChildItem $pasta -Filter *.sql) {
+  $sql = (Get-Content $f.FullName -Raw -Encoding UTF8).Trim().TrimEnd(';')
+  $q = if ($engine -eq 'pg') { "EXPLAIN`n$sql;" } else { "SET SHOWPLAN_TEXT ON`r`nGO`r`n$sql`r`nGO" }
+  $tmp = Join-Path $env:TEMP "compila_$($f.BaseName).sql"
+  [IO.File]::WriteAllText($tmp, $q, (New-Object Text.UTF8Encoding $false))
+  $txt = (powershell -NoProfile -File tools/db.ps1 -Engine $engine -Database $banco -File $tmp -MaxRows 3 2>&1 | ForEach-Object { "$_".Trim() }) -join ' '
+  $ok = $LASTEXITCODE -eq 0; Remove-Item $tmp -ErrorAction SilentlyContinue
+  if ($ok) { "{0,-34} compila" -f $f.Name; continue }
+  $msg = if ($txt -match '(?:ERRO|ERROR):\s*(.+?)(?:\s+No (?:C:|linha)|\s+At line|\s+\+ |$)') { $Matches[1] }
+         elseif ($txt -match '(?:Msg|Mensagem) \d+,.*?(?:Linha|Line) \d+\s+(.+?)(?:\s+No (?:C:|linha)|\s+At line|$)') { $Matches[1] } else { $txt }
+  "{0,-34} NAO COMPILA: {1}" -f $f.Name, $msg
+}
+```
+
+- **Linha do erro:** o PostgreSQL informa a linha do arquivo temporário. Subtraia 1 (a linha do `EXPLAIN`). O SQL Server informa a linha dentro do lote, que já é a linha da query.
+- **Idioma:** as mensagens vêm no idioma do servidor (ex.: pt-BR, "não existe a função"). Cite como vieram.
+- Para pedir o plano completo de uma query que compila, use os passos acima.
 
 ## Sinais de alerta
 

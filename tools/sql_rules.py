@@ -134,6 +134,8 @@ def _where_links(select: exp.Select | None, join: exp.Join) -> bool:
 
 def rule_join_without_condition(stmt: exp.Expression, dialect: str | None = None) -> Iterator[Hit]:
     """SR002: JOIN sem ON/USING (produto cartesiano acidental)."""
+    # Agrupa por SELECT: várias tabelas soltas na mesma consulta são UM problema (um achado só).
+    groups: dict[int, dict[str, list[exp.Join]]] = {}
     for join in stmt.find_all(exp.Join):
         if join.args.get("on") is not None or join.args.get("using"):
             continue
@@ -143,13 +145,22 @@ def rule_join_without_condition(stmt: exp.Expression, dialect: str | None = None
         if (join.args.get("kind") or "").upper() == "CROSS":
             yield Hit(join, "SR002", "info", "cardinality", "CROSS JOIN explícito: o resultado é o produto das duas tabelas.",
                       "Confirme que é intencional e que a tabela da direita é pequena.")
-        elif _where_links(select, join):
-            yield Hit(join, "SR002", "info", "readability", "Join implícito: a condição está no WHERE, onde é fácil esquecê-la ao editar.",
+            continue
+        kind = "implicito" if _where_links(select, join) else "cartesiano"
+        groups.setdefault(id(select), {}).setdefault(kind, []).append(join)
+
+    for by_kind in groups.values():
+        if joins := by_kind.get("cartesiano"):
+            names = ", ".join(f"`{j.this.alias_or_name}`" for j in joins)
+            yield Hit(joins[0], "SR002", "error", "cardinality",
+                      f"Produto cartesiano: {names} não {'têm' if len(joins) > 1 else 'tem'} condição de ligação com o resto "
+                      f"da consulta (nem ON, nem predicado no WHERE).",
+                      "Adicione JOIN ... ON <chave> = <chave> para cada tabela, ou CROSS JOIN se for intencional.")
+        if joins := by_kind.get("implicito"):
+            names = ", ".join(f"`{j.this.alias_or_name}`" for j in joins)
+            yield Hit(joins[0], "SR002", "info", "readability",
+                      f"Join implícito com {names}: a condição está no WHERE, onde é fácil esquecê-la ao editar.",
                       "Use JOIN ... ON <condição> explícito.")
-        else:
-            yield Hit(join, "SR002", "error", "cardinality",
-                      f"Join sem condição ligando `{join.this.alias_or_name}` (nem ON, nem predicado no WHERE): produto cartesiano.",
-                      "Adicione JOIN ... ON <chave> = <chave>, ou CROSS JOIN se for intencional.")
 
 
 def rule_dml_without_where(stmt: exp.Expression, dialect: str | None = None) -> Iterator[Hit]:

@@ -1,0 +1,30 @@
+# Gabarito da skill contract-check. Quem pontua é a skill eval-skills.
+# Cada caso aponta um contrato e o banco onde ele deve ser verificado, e diz o veredito e os achados esperados.
+# Os casos rodam contra os bancos locais reais (somente leitura). Se os dados mudarem, refaça a linha de base.
+
+cases:
+  - name: contrato_real_cumpre
+    contract: examples/db_employees/contract.odcs.yaml
+    engine: pg
+    database: db_employees
+    verdict: CUMPRE
+    expect_drift: []
+    expect_failing_rules: []
+
+  - name: contrato_divergente_nao_cumpre
+    contract: evals/contract-check/fixtures/db_employees_divergente.odcs.yaml
+    engine: pg
+    database: db_employees
+    verdict: NÃO CUMPRE
+    expect_drift:
+      - { table: employees.employee, column: middle_name, change: COLUNA_REMOVIDA, severity: error }   # 1
+      - { table: employees.salary, column: amount, change: TIPO_MUDOU, severity: error }                # 2
+      - { table: employees.title, column: to_date, change: FICOU_NULLABLE, severity: error }            # 3
+      - { table: employees.employee, column: first_name, change: TAMANHO_MUDOU, severity: warning }     # 4
+      - { table: employees.department, column: dept_name, change: COLUNA_NOVA, severity: info }         # 5
+      - { table: employees.salary, change: PK_DIFERENTE, severity: error }                              # 6 (passo 3)
+      - { table: employees.title, column: title, change: FK_AUSENTE, severity: error }                  # 7 (passo 3)
+    expect_failing_rules:
+      - { id: salario_teto, severity: error }          # 8: 36 salários acima de 150.000
+      - { id: contratacao_ate_1999, severity: warning } # 9: 16 contratações a partir de 2000
+    # Nenhuma outra regra pode falhar, e nenhum outro drift pode aparecer (falso positivo).

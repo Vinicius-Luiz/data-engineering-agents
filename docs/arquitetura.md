@@ -8,7 +8,7 @@
 | Onde mora o comportamento | `prompt.md` + loop, provedores e parsing em Python | `SKILL.md`: passos, regras e formato de saída em texto |
 | Ferramentas | Funções Python registradas no loop | O terminal: `psql`, `sqlcmd`, `python tools/...` |
 | Chave de API | Obrigatória (DeepSeek/Anthropic) | Nenhuma: usa a assinatura da ferramenta de IA |
-| Arquivos para funcionar | ~25 `.py` (core, agente, CLI, testes) | 2 `.py` + 1 `.ps1` + skills `.md` |
+| Arquivos para funcionar | ~25 `.py` (core, agente, CLI, testes) | 1 `.py` + 1 `.ps1` + skills `.md` |
 | Testes | pytest com provedor falso | pytest só nas regras + evals das skills |
 
 A v1 ensinou como um agente funciona por dentro (loop, ferramentas, saída estruturada). Ela está no histórico do git (commit `aae69c3`). A v2 aproveita que as ferramentas de IA modernas **já são** esse loop: elas leem instruções, chamam o terminal, avaliam o resultado e repetem. Escrever o loop de novo em Python seria duplicar o que a ferramenta já faz.
@@ -24,8 +24,19 @@ A regra do projeto: **o que é objetivo vira código; o que exige julgamento vir
 | Arquivo | Por que é código |
 |---|---|
 | `tools/sql_rules.py` | Regras sobre a AST (`sqlglot`): determinísticas, instantâneas e testáveis. Um LLM erraria ou gastaria tokens nelas. |
-| `tools/extract_sql_from_notebooks.py` | Parse de `.ipynb` e de código Python (`ast`): mecânico e repetitivo. |
 | `tools/db.ps1` | Segurança (bloqueio de escrita, `.env`) e economia (limite de linhas) não podem depender do LLM lembrar. |
+
+### Antes de escrever código, procure ferramenta pronta, ou deixe o banco trabalhar
+
+O agente de contratos tem **zero** Python próprio, e mesmo assim nada objetivo ficou na mão do LLM:
+
+| Trabalho objetivo | Quem faz | Por que não é skill nem script nosso |
+|---|---|---|
+| Validar o YAML contra o JSON Schema oficial do ODCS (110 KB) | `check-jsonschema` (ferramenta pronta, `pip`) | Um LLM não valida um schema desse tamanho de forma confiável; escrever um validador seria reinventar |
+| Comparar 300 colunas do contrato com o catálogo do banco | **O próprio banco**: o agente transforma o contrato numa lista `VALUES` e faz `FULL JOIN` com `information_schema` | O banco devolve só as diferenças, de forma determinística. O LLM só monta a lista e interpreta o resultado |
+| Medir as regras de qualidade | O banco, num único `UNION ALL` de subconsultas | Idem |
+
+Ordem de preferência para qualquer agente novo: **(1)** o banco ou uma ferramenta pronta faz; **(2)** a skill orienta o LLM; **(3)** só então um script em `tools/`.
 
 ## Como o LLM encontra as coisas (e quanto isso custa)
 
@@ -74,11 +85,13 @@ A camada 4 sozinha não basta, porque instrução se contorna. Por isso existem 
 
 Os dois dão ao LLM acesso ao banco. A escolha aqui foi CLI (detalhes em `setup/README.md`). MCP é a alternativa quando a ferramenta de IA não tem terminal.
 
-## CI (não implementado)
+## CI
 
-Para rodar as skills sem ninguém na sessão (ex.: comentar em PRs), use a própria ferramenta de IA em modo headless:
+Hoje o CI faz a parte determinística: `pytest` nas regras SQL e a validação de todos os contratos contra o schema oficial do ODCS.
 
-- `claude -p "use a skill sql-review em <arquivos>"`;
+Rodar as **skills** sem ninguém na sessão (ex.: comentar em PRs, `contract-diff` automático quando um contrato muda) ainda não foi implementado. O caminho é usar a própria ferramenta de IA em modo headless:
+
+- `claude -p "use a skill contract-diff em examples/<banco>/contract.odcs.yaml"`;
 - ou a action oficial do Claude Code no GitHub.
 
-As skills são as mesmas, e isso exige uma chave da Anthropic no CI. Hoje o CI só roda `pytest` nas regras.
+As skills são as mesmas, e isso exige uma chave da Anthropic no CI.

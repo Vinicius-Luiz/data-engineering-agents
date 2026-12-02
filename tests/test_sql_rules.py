@@ -45,6 +45,13 @@ def test_implicit_join_whose_where_only_filters_is_still_cartesian():
     assert rules_for("SELECT 1 FROM a, b WHERE id = b_id") == [("SR002", 1, "info")]
 
 
+def test_several_loose_tables_in_one_query_are_one_finding():
+    # Caso real de salesperson_orders_report.sql: duas tabelas soltas, uma causa só.
+    findings, _ = check("SELECT 1 FROM soh,\n  person p,\n  salesperson sp\nWHERE soh.dt >= '2023-01-01'", "q.sql", None)
+    assert [(f.rule, f.severity) for f in findings] == [("SR002", "error")]
+    assert "`p`" in findings[0].message and "`sp`" in findings[0].message
+
+
 def test_dml_without_where_reports_each_statement_on_its_line():
     sql = "DELETE FROM a;\n\nUPDATE b\nSET x = 1;\nDELETE FROM c WHERE id = 1;"
     assert rules_for(sql) == [("SR003", 1, "error"), ("SR003", 3, "error")]

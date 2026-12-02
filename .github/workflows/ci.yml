@@ -18,3 +18,5 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: pytest -q
+      - name: Contratos ODCS válidos (schema oficial v3.2.0)
+        run: check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json examples/*/contract.odcs.yaml

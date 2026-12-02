@@ -25,7 +25,7 @@ Skills em Markdown não têm teste unitário: elas são avaliadas por casos. Cad
 **Falhas:** caso → o que faltou ou sobrou, e a hipótese de por quê.
 ```
 
-Guarde o resultado em `evals/<skill>/RESULTS.md`: acrescente no topo, não apague o histórico. É assim que se compara o antes e o depois de uma mudança.
+Guarde o resultado em `evals/<skill>/RESULTS.md`, no topo. **Mantenha só as 3 execuções mais recentes**: apague as mais antigas, que continuam no histórico do git. Cada entrada traz a tabela e no máximo 5 linhas de comentário.
 
 ## Também existe a parte determinística
 

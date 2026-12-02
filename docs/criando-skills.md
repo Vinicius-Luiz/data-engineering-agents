@@ -61,6 +61,11 @@ evals/<nome>/expected.yaml  o que deve ser encontrado (mesmo formato de evals/sq
 
 Peça à IA: "use a skill eval-skills em <nome>". Guarde o resultado em `evals/<nome>/RESULTS.md`.
 
+**Limites para os evals não incharem:**
+- **Até 10 casos por skill.** Cada caso novo precisa cobrir um erro diferente, de preferência um erro real que a skill já cometeu.
+- **Fixtures mínimas:** só as linhas necessárias para reproduzir o problema.
+- **`RESULTS.md` com só as 3 últimas execuções.** O histórico completo fica no git.
+
 ## 5. Se criou código em `tools/`
 
 Um arquivo, sem dependências desnecessárias, com `--help` claro. Adicione um teste em `tests/`.
@@ -70,7 +75,7 @@ Um arquivo, sem dependências desnecessárias, com `--help` claro. Adicione um t
 | Agente | Skills novas | Reaproveita |
 |---|---|---|
 | DAG reviewer | `dag-review` (Airflow/Dagster: retries, idempotência, `catchup`, `start_date`) | `sql-review` para o SQL chamado pelos DAGs |
-| Schema drift | `db-schema-diff` (compara duas notas de `.agent-notes/` ou dois bancos) | `db-explore-schema` |
-| Data quality | `dq-suggest-tests` (sugere testes a partir de constraints faltando e de `pg_stats`) | `db-explore-schema` |
+| ~~Schema drift~~ | **Feito** pelo `contract-check` (banco × contrato) e pelo `contract-diff` (versão × versão) | — |
+| Data quality | Parcial: o `contract-generate` já propõe e testa regras. Falta exportar as regras do contrato para Soda ou Great Expectations | `contract-generate`, `contract-check` |
 | Cost optimizer | `db-cost-report` | `db-monitor-queries`, `sql-explain-plan`, `sql-suggest-fix` |
 | Docs & lineage | `db-document` (dicionário de dados + `mermaid erDiagram`) | `db-explore-schema` |

@@ -11,7 +11,7 @@ Consultas via `tools/db.ps1` (veja `db-connect`). Só leitura de catálogo: nenh
 
 ## 0. Antes de começar: reaproveite notas
 
-Procure `.agent-notes/<engine>_<banco>.md`. Se existir e tiver menos de 7 dias, use-a e pule para o passo 6, se precisar. Releia só as tabelas que o pedido envolve. Isso economiza tokens e tempo.
+Procure `.agent-notes/<pg|mssql>_<banco>.md` (ex.: `pg_pagila.md`, `mssql_AdventureWorks2025.md`). Se existir e tiver menos de 7 dias, use-a e pule para o passo 6, se precisar. Releia só as tabelas que o pedido envolve. Isso economiza tokens e tempo.
 
 ## 1. Tabelas e volume
 
@@ -33,13 +33,21 @@ SELECT n.nspname || '.' || c.relname AS table_name,
 `est_rows = -1` significa tabela nunca analisada (estatística ausente), não tabela vazia.
 **SQL Server**
 ```sql
-SELECT s.name + '.' + t.name AS table_name,
-       (SELECT SUM(p.rows) FROM sys.partitions p WHERE p.object_id = t.object_id AND p.index_id IN (0, 1)) AS row_count
+SELECT TOP 200 s.name + '.' + t.name AS table_name,
+       (SELECT SUM(p.rows) FROM sys.partitions p WHERE p.object_id = t.object_id AND p.index_id IN (0, 1)) AS row_count,
+       (SELECT SUM(a.used_pages) * 8 / 1024 FROM sys.partitions p JOIN sys.allocation_units a ON a.container_id = p.partition_id
+         WHERE p.object_id = t.object_id) AS size_mb
   FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id
  ORDER BY row_count DESC;
 ```
 
 Banco com muitas tabelas (mais de 200)? Pergunte ao usuário quais schemas interessam, ou foque nas tabelas citadas no pedido.
+
+**Escopo dos passos 1 a 4:** quando o pedido envolve só algumas tabelas (ex.: as lidas pelas queries em revisão), **filtre por elas**. Banco grande sem filtro devolve centenas de linhas à toa:
+- passo 1: PostgreSQL `AND n.nspname || '.' || c.relname IN (...)`; SQL Server `WHERE s.name + '.' + t.name IN (...)`;
+- passo 4: já filtra por tabela (`table_name IN (...)`), nos dois bancos;
+- PostgreSQL: acrescente `AND COALESCE(i.inhparent, con.conrelid) IN ('<schema>.<tabela>'::regclass, ...)` (constraints; compare OIDs, nunca o texto do `regclass`, que omite o schema `public`) ou `AND schemaname || '.' || tablename IN (...)` (índices);
+- SQL Server: acrescente `AND OBJECT_SCHEMA_NAME(i.object_id) + '.' + OBJECT_NAME(i.object_id) IN ('<schema>.<tabela>', ...)` (PK/unique/índices) ou `WHERE OBJECT_SCHEMA_NAME(fk.parent_object_id) + '.' + OBJECT_NAME(fk.parent_object_id) IN (...)` (FKs).
 
 ## 2. Chaves e constraints (PK, UNIQUE, FK, CHECK)
 
@@ -105,7 +113,12 @@ Só quando um achado depende disso e não há constraint que responda.
 
 - **A chave é única?** Prefira as estatísticas:
   - PostgreSQL: `SELECT attname, n_distinct, null_frac FROM pg_stats WHERE tablename = '<t>';` (`n_distinct = -1` indica coluna única).
-  - Se precisar mesmo dos dados: `SELECT <col>, COUNT(*) FROM <t> GROUP BY <col> HAVING COUNT(*) > 1` com `TOP 5`/`LIMIT 5`. **Em tabela com mais de 10 milhões de linhas, pergunte antes.**
+  - Se precisar mesmo dos dados: `SELECT <col>, COUNT(*) FROM <t> GROUP BY <col> HAVING COUNT(*) > 1` com `TOP 5`/`LIMIT 5`.
+
+**Custo:** o que pesa é o **tamanho**, não só o número de linhas (colunas largas como `nvarchar(max)`, `text`, `xml` e `bytea` multiplicam o custo de uma varredura). Use a coluna `size` / `size_mb` do passo 1:
+- **até 1 GB:** pode varrer, uma consulta por pergunta;
+- **de 1 a 5 GB:** varra só se a resposta mudar a conclusão, e diga no relatório quanto custou;
+- **acima de 5 GB, ou mais de 10 milhões de linhas:** **pergunte antes**, ou responda pelas estatísticas e diga que não confirmou nos dados.
 
 ## 7. Relacionamentos implícitos
 

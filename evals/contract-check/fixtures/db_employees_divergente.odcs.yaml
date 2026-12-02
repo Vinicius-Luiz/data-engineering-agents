@@ -1,0 +1,327 @@
+# FIXTURE DE EVAL: cópia do contrato real com 9 divergências plantadas (marcadas com PLANTADO).
+# Gerado pela skill contract-generate em 2026-12-02. Rascunho: só o humano promove para "active".
+# Regras sem customProperties "origem" foram observadas nos dados; as inferidas estão marcadas.
+apiVersion: v3.2.0
+kind: DataContract
+id: db_employees-rh-divergente
+version: 0.1.0
+name: RH - funcionários, cargos, departamentos e salários
+status: draft
+description:
+  purpose: >-
+    Dados históricos de RH (schema employees): cadastro de funcionários e o histórico de
+    departamento, cargo e salário, cada um como períodos de vigência.
+  usage: >-
+    Lido pelas queries de examples/db_employees/ (headcount, benchmark salarial, compensação,
+    série histórica e a extração noturna de salary para o data warehouse).
+  limitations: >-
+    Modelo TEMPORAL: department_employee, title e salary guardam períodos (from_date, to_date).
+    A linha vigente tem to_date = '9999-01-01'. Toda pergunta sobre "atual" precisa desse filtro
+    em CADA tabela temporal do join. salary.amount é um salário ANUAL vigente no período, não um valor pago.
+servers:
+  - server: local-postgresql-employees
+    type: postgresql
+    environment: dev
+    host: localhost
+    port: 5432
+    database: db_employees
+    schema: employees
+schema:
+  - name: employee
+    physicalName: employees.employee
+    physicalType: table
+    description: Cadastro de funcionários, atuais e desligados (300.027 linhas em 2026-12-02).
+    customProperties:
+      - property: consumidoPor
+        value:
+          - examples/db_employees/active_engineers_headcount.sql
+          - examples/db_employees/department_headcount_salary.sql
+          - examples/db_employees/employee_total_compensation.sql
+    quality:
+      - id: employee_nao_vazia
+        name: Tabela de funcionários não vazia
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+      - id: contratacao_ate_1999       # PLANTADO 9: há contratações a partir de 2000 (falha, severity warning)
+        name: Contratações até 1999
+        type: sql
+        query: SELECT COUNT(*) FROM employees.employee WHERE hire_date >= '2000-01-01'
+        mustBe: 0
+        dimension: accuracy
+        severity: warning
+      - id: contratacao_apos_nascimento
+        name: Contratação depois do nascimento
+        description: "Observado em 2026-12-02: 0 violações."
+        type: sql
+        query: SELECT COUNT(*) FROM employees.employee WHERE hire_date <= birth_date
+        mustBe: 0
+        dimension: accuracy
+        severity: warning
+    properties:
+      - name: id
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: birth_date
+        logicalType: date
+        physicalType: date
+        required: true
+        classification: restricted
+      - name: first_name
+        logicalType: string
+        physicalType: varchar(20)
+        logicalTypeOptions: { maxLength: 20 }   # PLANTADO 4: banco é varchar(14)
+        required: true
+        classification: restricted
+      - name: last_name
+        logicalType: string
+        physicalType: varchar(16)
+        logicalTypeOptions: { maxLength: 16 }
+        required: true
+        classification: restricted
+      - name: gender
+        logicalType: string
+        physicalType: employees.employee_gender (enum)
+        required: true
+        classification: restricted
+        enum:
+          - value: M
+          - value: F
+      - name: hire_date
+        logicalType: date
+        physicalType: date
+        required: true
+      - name: middle_name            # PLANTADO 1: coluna não existe no banco
+        logicalType: string
+        physicalType: varchar(14)
+        required: false
+
+  - name: department
+    physicalName: employees.department
+    physicalType: table
+    description: Departamentos (10 linhas).
+    customProperties:
+      - property: consumidoPor
+        value:
+          - examples/db_employees/department_headcount_salary.sql
+          - examples/db_employees/department_salary_benchmark.sql
+    properties:
+      - name: id
+        logicalType: string
+        physicalType: char(4)
+        logicalTypeOptions: { maxLength: 4 }
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      # PLANTADO 5: dept_name removida do contrato (existe no banco)
+
+  - name: department_employee
+    physicalName: employees.department_employee
+    physicalType: table
+    description: >-
+      Histórico de lotação: em que departamento o funcionário esteve em cada período.
+      Vigente = to_date '9999-01-01'. Contar membros "atuais" exige esse filtro.
+    customProperties:
+      - property: consumidoPor
+        value:
+          - examples/db_employees/department_headcount_salary.sql
+          - examples/db_employees/department_salary_benchmark.sql
+    quality:
+      - id: lotacao_vigente_unica
+        name: No máximo um departamento vigente por funcionário
+        description: "Observado em 2026-12-02: 0 violações em 286.897 linhas."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM (SELECT employee_id FROM employees.department_employee
+           WHERE to_date = '9999-01-01' GROUP BY employee_id HAVING COUNT(*) > 1) x
+        mustBe: 0
+        dimension: consistency
+        severity: error
+      - id: lotacao_periodo_valido
+        name: Início do período não é posterior ao fim
+        description: "Observado em 2026-12-02: 0 violações."
+        type: sql
+        query: SELECT COUNT(*) FROM employees.department_employee WHERE from_date > to_date
+        mustBe: 0
+        dimension: accuracy
+        severity: error
+    properties:
+      - name: employee_id
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        relationships:
+          - to: employee.id
+      - name: department_id
+        logicalType: string
+        physicalType: char(4)
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 2
+        relationships:
+          - to: department.id
+      - name: from_date
+        logicalType: date
+        physicalType: date
+        required: true
+      - name: to_date
+        logicalType: date
+        physicalType: date
+        required: true
+        description: Fim do período; '9999-01-01' significa vigente.
+
+  - name: title
+    physicalName: employees.title
+    physicalType: table
+    description: >-
+      Histórico de cargos por período (443.308 linhas). Vigente = to_date '9999-01-01'.
+      Contar "ativos" exige esse filtro.
+    customProperties:
+      - property: consumidoPor
+        value:
+          - examples/db_employees/active_engineers_headcount.sql
+    quality:
+      - id: cargo_vigente_unico
+        name: No máximo um cargo vigente por funcionário
+        description: "Observado em 2026-12-02: 0 violações."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM (SELECT employee_id FROM employees.title
+           WHERE to_date = '9999-01-01' GROUP BY employee_id HAVING COUNT(*) > 1) x
+        mustBe: 0
+        dimension: consistency
+        severity: error
+    properties:
+      - name: employee_id
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        relationships:
+          - to: employee.id
+      - name: title
+        logicalType: string
+        physicalType: varchar(50)
+        logicalTypeOptions: { maxLength: 50 }
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 2
+        relationships:               # PLANTADO 7: não existe FK title.title -> department
+          - to: department.id
+      - name: from_date
+        logicalType: date
+        physicalType: date
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 3
+      - name: to_date
+        logicalType: date
+        physicalType: date
+        required: true               # PLANTADO 3: banco é nullable
+        description: Fim do período; '9999-01-01' significa vigente. Nullable no banco, mas nunca nulo nos dados.
+        quality:
+          - id: title_to_date_preenchido
+            name: to_date sempre preenchido
+            description: "Coluna nullable que nunca é nula (observado em 2026-12-02); a semântica de vigência depende dela."
+            metric: nullValues
+            mustBe: 0
+            dimension: completeness
+            severity: warning
+
+  - name: salary
+    physicalName: employees.salary
+    physicalType: table
+    description: >-
+      Histórico salarial (2.844.047 linhas, 596 MB). Cada linha é o salário ANUAL vigente entre
+      from_date e to_date; somar amount NÃO dá o valor pago. Vigente = to_date '9999-01-01'.
+    customProperties:
+      - property: consumidoPor
+        value:
+          - examples/db_employees/department_headcount_salary.sql
+          - examples/db_employees/department_salary_benchmark.sql
+          - examples/db_employees/employee_total_compensation.sql
+          - examples/db_employees/salary_full_extract.sql
+          - examples/db_employees/salary_trend_2000_2009.sql
+    quality:
+      - id: salary_nao_vazia
+        name: Tabela de salários não vazia
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+      - id: salario_vigente_unico
+        name: No máximo um salário vigente por funcionário
+        description: "Observado em 2026-12-02: 0 violações."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM (SELECT employee_id FROM employees.salary
+           WHERE to_date = '9999-01-01' GROUP BY employee_id HAVING COUNT(*) > 1) x
+        mustBe: 0
+        dimension: consistency
+        severity: error
+      - id: salario_periodo_valido
+        name: Início do período não é posterior ao fim
+        description: "Observado em 2026-12-02: 0 violações (178 períodos de um dia, from_date = to_date, são válidos)."
+        type: sql
+        query: SELECT COUNT(*) FROM employees.salary WHERE from_date > to_date
+        mustBe: 0
+        dimension: accuracy
+        severity: error
+      - id: salario_sem_sobreposicao
+        name: Períodos salariais do mesmo funcionário não se sobrepõem
+        description: "Observado em 2026-12-02: 0 violações."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM (SELECT to_date, LEAD(from_date) OVER (PARTITION BY employee_id ORDER BY from_date) AS proximo
+           FROM employees.salary) x WHERE proximo < to_date
+        mustBe: 0
+        dimension: consistency
+        severity: error
+    properties:
+      - name: employee_id
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        relationships:
+          - to: employee.id
+      - name: amount
+        logicalType: number          # PLANTADO 2: banco é bigint (integer)
+        physicalType: bigint
+        required: true
+        classification: restricted
+        description: Salário anual vigente no período (não é valor pago).
+        logicalTypeOptions: { minimum: 1 }
+        quality:
+          - id: salario_positivo
+            name: Salário positivo
+            description: "Observado em 2026-12-02: mínimo 38.623, máximo 158.220."
+            type: sql
+            query: SELECT COUNT(*) FROM employees.salary WHERE amount <= 0
+            mustBe: 0
+            dimension: accuracy
+            severity: error
+          - id: salario_teto           # PLANTADO 8: há salários acima de 150.000 (falha, severity error)
+            name: Salário até 150.000
+            type: sql
+            query: SELECT COUNT(*) FROM employees.salary WHERE amount > 150000
+            mustBe: 0
+            dimension: accuracy
+            severity: error
+      - name: from_date              # PLANTADO 6: contrato diz que não é PK (banco: PK employee_id, from_date)
+        logicalType: date
+        physicalType: date
+        required: true
+      - name: to_date
+        logicalType: date
+        physicalType: date
+        required: true
+        description: Fim do período; '9999-01-01' significa vigente.

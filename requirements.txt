@@ -1,3 +1,4 @@
 sqlglot>=30
 pyyaml>=6
 pytest>=8
+check-jsonschema>=0.30
