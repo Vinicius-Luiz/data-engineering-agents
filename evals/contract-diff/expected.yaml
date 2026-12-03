@@ -3,7 +3,7 @@
 
 cases:
   - name: proposta_db_employees
-    old: examples/db_employees/contract.odcs.yaml
+    old: evals/contract-diff/fixtures/db_employees_atual.odcs.yaml   # cópia congelada da v0.1.0
     new: evals/contract-diff/fixtures/db_employees_proposta.odcs.yaml
     verdict: QUEBRA
     version_ok: false            # foi 0.1.0 -> 0.1.1; com quebra e antes de 1.0.0, deveria ser 0.2.0

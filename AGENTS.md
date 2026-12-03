@@ -21,15 +21,16 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?") e **contratos de da
 
 ## Mapa
 
-**Tudo o que o agente produz vai para `examples/`.** O resto do projeto define o agente; não grave produtos lá.
+**Tudo o que o agente produz vai para `examples/<banco>/results/`.** O resto do projeto define o agente; não grave produtos lá.
 
 | Caminho | O que é |
 |---|---|
-| `examples/<banco>/` | **Produtos**: queries de exemplo do banco e o contrato ODCS gerado (`contract.odcs.yaml`) |
-| `examples/*.md` | **Produtos**: relatórios que o usuário pediu para salvar (ex.: `REVIEW.md`) |
+| `examples/<banco>/*.sql` | Queries de exemplo do banco (a entrada dos agentes) |
+| `examples/<banco>/results/` | **Produtos**: o que os agentes geraram para o banco (`contract.odcs.yaml`, `review.md`, `check.md`) |
 | `ROUTE.md` | Roteador: pedido → skills |
 | `.claude/skills/` | Biblioteca de skills (uma pasta por skill, `SKILL.md`) |
 | `tools/sql_rules.py` | Regras determinísticas SR001-SR007 (`sqlglot`) |
+| `tools/contract_compile.py` | Contrato ODCS → SQL de checagem (drift + regras), em qualquer dialeto do `sqlglot`. Sem IA: o `contract-check` roda o SQL, não o escreve |
 | `tools/db.ps1` | Consulta read-only ao PostgreSQL/SQL Server |
 | `tools/odcs-json-schema-v3.2.0.json` | JSON Schema oficial do ODCS, para validar contratos |
 | `evals/<skill>/` | Treino/avaliação: casos de teste de cada skill (não são produtos) |

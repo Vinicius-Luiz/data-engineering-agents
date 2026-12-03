@@ -23,18 +23,19 @@ A regra do projeto: **o que é objetivo vira código; o que exige julgamento vir
 
 | Arquivo | Por que é código |
 |---|---|
+| `tools/contract_compile.py` | Contrato → SQL de checagem. Tem que dar sempre o mesmo SQL para o mesmo contrato, em qualquer plataforma, para que execuções diferentes sejam comparáveis. |
 | `tools/sql_rules.py` | Regras sobre a AST (`sqlglot`): determinísticas, instantâneas e testáveis. Um LLM erraria ou gastaria tokens nelas. |
 | `tools/db.ps1` | Segurança (bloqueio de escrita, `.env`) e economia (limite de linhas) não podem depender do LLM lembrar. |
 
 ### Antes de escrever código, procure ferramenta pronta, ou deixe o banco trabalhar
 
-O agente de contratos tem **zero** Python próprio, e mesmo assim nada objetivo ficou na mão do LLM:
+No agente de contratos, nada objetivo fica na mão do LLM:
 
-| Trabalho objetivo | Quem faz | Por que não é skill nem script nosso |
+| Trabalho objetivo | Quem faz | Por quê |
 |---|---|---|
 | Validar o YAML contra o JSON Schema oficial do ODCS (110 KB) | `check-jsonschema` (ferramenta pronta, `pip`) | Um LLM não valida um schema desse tamanho de forma confiável; escrever um validador seria reinventar |
-| Comparar 300 colunas do contrato com o catálogo do banco | **O próprio banco**: o agente transforma o contrato numa lista `VALUES` e faz `FULL JOIN` com `information_schema` | O banco devolve só as diferenças, de forma determinística. O LLM só monta a lista e interpreta o resultado |
-| Medir as regras de qualidade | O banco, num único `UNION ALL` de subconsultas | Idem |
+| Transformar o contrato em SQL de checagem (drift + regras) | `tools/contract_compile.py`, com o `sqlglot` traduzindo o dialeto | Antes o LLM montava esse SQL a cada execução, e duas execuções podiam diferir. Um compilador dá sempre o mesmo SQL, é testável e serve a qualquer plataforma |
+| Comparar as colunas e medir as regras | **O próprio banco**: `VALUES` + `FULL JOIN` com `information_schema` e um `UNION ALL` de regras | O banco devolve só as diferenças e uma linha por regra. O LLM só interpreta |
 
 Ordem de preferência para qualquer agente novo: **(1)** o banco ou uma ferramenta pronta faz; **(2)** a skill orienta o LLM; **(3)** só então um script em `tools/`.
 
@@ -91,7 +92,7 @@ Hoje o CI faz a parte determinística: `pytest` nas regras SQL e a validação d
 
 Rodar as **skills** sem ninguém na sessão (ex.: comentar em PRs, `contract-diff` automático quando um contrato muda) ainda não foi implementado. O caminho é usar a própria ferramenta de IA em modo headless:
 
-- `claude -p "use a skill contract-diff em examples/<banco>/contract.odcs.yaml"`;
+- `claude -p "use a skill contract-diff em examples/<banco>/results/contract.odcs.yaml"`;
 - ou a action oficial do Claude Code no GitHub.
 
 As skills são as mesmas, e isso exige uma chave da Anthropic no CI.

@@ -1,0 +1,352 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: northwind-vendas
+version: 0.1.0
+name: Northwind - vendas (pedidos, itens, clientes, funcionários, produtos)
+status: draft
+description:
+  purpose: >-
+    Pedidos de venda da Northwind (cabeçalho e itens), com as dimensões de cliente, funcionário,
+    produto e categoria. Base das análises de receita, frete, desempenho de vendedores e mix de produtos.
+  usage: >-
+    Consumido por examples/northwind/churned_customers_report.sql, employee_kpi_1997.sql,
+    employee_sales_performance.sql, freight_cost_by_customer.sql e product_revenue_by_category.sql.
+  limitations: >-
+    Não cobre shippers, suppliers, territories, region, us_states, employee_territories nem customer_demographics
+    (não são lidas pelos consumidores). Rascunho gerado do catálogo e dos dados em 2026-12-03: o banco não tem
+    COMMENT em nenhuma coluna, então significados (ex.: se a receita é bruta ou líquida de desconto, se freight
+    é custo ou valor cobrado) ainda precisam ser confirmados pelo dono. Valores monetários e desconto são `real`
+    (float4): somas sem conversão para numeric acumulam erro de arredondamento.
+    PROBLEMAS CONHECIDOS NOS DADOS (2026-12-03): nenhuma regra candidata falhou. Fatos que não são problema, mas
+    surpreendem consumidores: 21 de 830 pedidos sem shipped_date (ainda não enviados); 2 de 91 clientes sem
+    nenhum pedido (FISSA, PARIS); dados vão de 1996-07-04 a 1998-05-06 (base histórica, sem carga recente).
+servers:
+  - server: local-postgresql-public
+    type: postgresql
+    environment: dev
+    host: localhost
+    port: 5432
+    database: northwind
+    schema: public
+schema:
+  - name: customers
+    physicalName: public.customers
+    physicalType: table
+    description: Clientes (empresas). Um cliente pode não ter pedidos.
+    customProperties:
+      - property: consumidoPor
+        value: [churned_customers_report.sql, freight_cost_by_customer.sql]
+    quality:
+      - id: customers_nao_vazia
+        name: Tabela de clientes não vazia
+        description: "Observado em 2026-12-03: 91 linhas."
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - { name: customer_id, logicalType: string, physicalType: "varchar(5)", logicalTypeOptions: { maxLength: 5 }, required: true, primaryKey: true, primaryKeyPosition: 1, description: Código alfanumérico do cliente. }
+      - { name: company_name, logicalType: string, physicalType: "varchar(40)", logicalTypeOptions: { maxLength: 40 }, required: true }
+      - { name: contact_name, logicalType: string, physicalType: "varchar(30)", logicalTypeOptions: { maxLength: 30 }, classification: restricted }
+      - { name: contact_title, logicalType: string, physicalType: "varchar(30)", logicalTypeOptions: { maxLength: 30 } }
+      - { name: address, logicalType: string, physicalType: "varchar(60)", logicalTypeOptions: { maxLength: 60 }, classification: restricted }
+      - { name: city, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+      - { name: region, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+      - { name: postal_code, logicalType: string, physicalType: "varchar(10)", logicalTypeOptions: { maxLength: 10 }, classification: restricted }
+      - { name: country, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+      - { name: phone, logicalType: string, physicalType: "varchar(24)", logicalTypeOptions: { maxLength: 24 }, classification: restricted }
+      - { name: fax, logicalType: string, physicalType: "varchar(24)", logicalTypeOptions: { maxLength: 24 }, classification: restricted }
+
+  - name: employees
+    physicalName: public.employees
+    physicalType: table
+    description: Funcionários (vendedores). Hierarquia via reports_to. Nome (last_name, first_name) não tem unique no banco.
+    customProperties:
+      - property: consumidoPor
+        value: [employee_kpi_1997.sql, employee_sales_performance.sql]
+    properties:
+      - { name: employee_id, logicalType: integer, physicalType: smallint, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - { name: last_name, logicalType: string, physicalType: "varchar(20)", logicalTypeOptions: { maxLength: 20 }, required: true, classification: restricted }
+      - { name: first_name, logicalType: string, physicalType: "varchar(10)", logicalTypeOptions: { maxLength: 10 }, required: true, classification: restricted }
+      - { name: title, logicalType: string, physicalType: "varchar(30)", logicalTypeOptions: { maxLength: 30 } }
+      - { name: title_of_courtesy, logicalType: string, physicalType: "varchar(25)", logicalTypeOptions: { maxLength: 25 } }
+      - { name: birth_date, logicalType: date, physicalType: date, classification: restricted }
+      - { name: hire_date, logicalType: date, physicalType: date }
+      - { name: address, logicalType: string, physicalType: "varchar(60)", logicalTypeOptions: { maxLength: 60 }, classification: restricted }
+      - { name: city, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+      - { name: region, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+      - { name: postal_code, logicalType: string, physicalType: "varchar(10)", logicalTypeOptions: { maxLength: 10 }, classification: restricted }
+      - { name: country, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+      - { name: home_phone, logicalType: string, physicalType: "varchar(24)", logicalTypeOptions: { maxLength: 24 }, classification: restricted }
+      - { name: extension, logicalType: string, physicalType: "varchar(4)", logicalTypeOptions: { maxLength: 4 } }
+      - { name: photo, logicalType: string, physicalType: bytea, classification: restricted }
+      - { name: notes, logicalType: string, physicalType: text }
+      - name: reports_to
+        logicalType: integer
+        physicalType: smallint
+        description: Gestor direto (employee_id). Nulo para o topo da hierarquia.
+        relationships:
+          - to: employees.employee_id
+      - { name: photo_path, logicalType: string, physicalType: "varchar(255)", logicalTypeOptions: { maxLength: 255 } }
+
+  - name: categories
+    physicalName: public.categories
+    physicalType: table
+    description: Categorias de produto.
+    customProperties:
+      - property: consumidoPor
+        value: [product_revenue_by_category.sql]
+    properties:
+      - { name: category_id, logicalType: integer, physicalType: smallint, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - { name: category_name, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 }, required: true }
+      - { name: description, logicalType: string, physicalType: text }
+      - { name: picture, logicalType: string, physicalType: bytea }
+
+  - name: products
+    physicalName: public.products
+    physicalType: table
+    description: >-
+      Catálogo de produtos. supplier_id tem FK declarada para public.suppliers (fora deste contrato).
+      unit_price é o preço de tabela atual; o preço praticado em cada venda está em order_details.unit_price.
+    customProperties:
+      - property: consumidoPor
+        value: [product_revenue_by_category.sql]
+    properties:
+      - { name: product_id, logicalType: integer, physicalType: smallint, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - { name: product_name, logicalType: string, physicalType: "varchar(40)", logicalTypeOptions: { maxLength: 40 }, required: true }
+      - { name: supplier_id, logicalType: integer, physicalType: smallint, description: "FK para public.suppliers.supplier_id (tabela fora do contrato)." }
+      - name: category_id
+        logicalType: integer
+        physicalType: smallint
+        description: Categoria do produto. Nullable no banco, mas os consumidores fazem lookup por ela.
+        relationships:
+          - to: categories.category_id
+        quality:
+          - id: produto_com_categoria
+            name: Todo produto tem categoria
+            description: "Observado em 2026-12-03: 0 nulos em 77 linhas."
+            metric: nullValues
+            mustBe: 0
+            dimension: completeness
+            severity: warning
+      - { name: quantity_per_unit, logicalType: string, physicalType: "varchar(20)", logicalTypeOptions: { maxLength: 20 } }
+      - { name: unit_price, logicalType: number, physicalType: real }
+      - { name: units_in_stock, logicalType: integer, physicalType: smallint }
+      - { name: units_on_order, logicalType: integer, physicalType: smallint }
+      - { name: reorder_level, logicalType: integer, physicalType: smallint }
+      - name: discontinued
+        logicalType: integer
+        physicalType: integer
+        required: true
+        description: Flag guardada como inteiro (0/1).
+        quality:
+          - id: discontinued_0_ou_1
+            name: discontinued só assume 0 ou 1
+            description: "Observado em 2026-12-03: 0 valores fora de {0,1} em 77 linhas."
+            metric: invalidValues
+            arguments:
+              validValues: [0, 1]
+            mustBe: 0
+            dimension: conformity
+            severity: warning
+            customProperties:
+              - { property: origem, value: inferido }
+
+  - name: orders
+    physicalName: public.orders
+    physicalType: table
+    description: >-
+      Cabeçalho do pedido de venda, um por order_id. ship_via tem FK declarada para public.shippers (fora deste contrato).
+      shipped_date nulo = pedido ainda não enviado (21 em 2026-12-03).
+    customProperties:
+      - property: consumidoPor
+        value: [churned_customers_report.sql, employee_kpi_1997.sql, employee_sales_performance.sql, freight_cost_by_customer.sql]
+    quality:
+      - id: orders_nao_vazia
+        name: Tabela de pedidos não vazia
+        description: "Observado em 2026-12-03: 830 linhas."
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+      - id: pedido_tem_itens
+        name: Todo pedido tem ao menos um item
+        description: "Observado em 2026-12-03: 0 pedidos sem linha em order_details, em 830."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM public.orders o
+           WHERE NOT EXISTS (SELECT 1 FROM public.order_details d WHERE d.order_id = o.order_id)
+        mustBe: 0
+        dimension: coverage
+        severity: error
+      - id: envio_nao_antes_do_pedido
+        name: shipped_date não é anterior a order_date
+        description: "Observado em 2026-12-03: 0 violações em 830 linhas."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM public.orders WHERE shipped_date < order_date
+        mustBe: 0
+        dimension: consistency
+        severity: warning
+      - id: prazo_nao_antes_do_pedido
+        name: required_date não é anterior a order_date
+        description: "Observado em 2026-12-03: 0 violações em 830 linhas."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM public.orders WHERE required_date < order_date
+        mustBe: 0
+        dimension: consistency
+        severity: warning
+    properties:
+      - { name: order_id, logicalType: integer, physicalType: smallint, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - name: customer_id
+        logicalType: string
+        physicalType: "varchar(5)"
+        logicalTypeOptions: { maxLength: 5 }
+        description: Cliente do pedido. Nullable no banco; usado em join e em NOT IN pelos consumidores.
+        relationships:
+          - to: customers.customer_id
+        quality:
+          - id: pedido_com_cliente
+            name: Todo pedido tem cliente
+            description: "Observado em 2026-12-03: 0 nulos em 830 linhas."
+            metric: nullValues
+            mustBe: 0
+            dimension: completeness
+            severity: error
+      - name: employee_id
+        logicalType: integer
+        physicalType: smallint
+        description: Funcionário que registrou o pedido. Nullable no banco; usado em join pelos consumidores.
+        relationships:
+          - to: employees.employee_id
+        quality:
+          - id: pedido_com_funcionario
+            name: Todo pedido tem funcionário
+            description: "Observado em 2026-12-03: 0 nulos em 830 linhas."
+            metric: nullValues
+            mustBe: 0
+            dimension: completeness
+            severity: error
+      - name: order_date
+        logicalType: date
+        physicalType: date
+        description: Data do pedido. Nullable no banco; usada em filtro de período pelos consumidores.
+        quality:
+          - id: pedido_com_data
+            name: Todo pedido tem order_date
+            description: "Observado em 2026-12-03: 0 nulos em 830 linhas (1996-07-04 a 1998-05-06)."
+            metric: nullValues
+            mustBe: 0
+            dimension: completeness
+            severity: error
+      - { name: required_date, logicalType: date, physicalType: date }
+      - { name: shipped_date, logicalType: date, physicalType: date }
+      - { name: ship_via, logicalType: integer, physicalType: smallint, description: "FK para public.shippers.shipper_id (tabela fora do contrato)." }
+      - name: freight
+        logicalType: number
+        physicalType: real
+        description: Frete do pedido (um valor por pedido, não por item).
+        quality:
+          - id: frete_nao_negativo
+            name: Frete não negativo
+            description: "Observado em 2026-12-03: 0 negativos em 830 linhas."
+            type: sql
+            query: |
+              SELECT COUNT(*) FROM public.orders WHERE freight < 0
+            mustBe: 0
+            dimension: accuracy
+            severity: warning
+            customProperties:
+              - { property: origem, value: inferido }
+      - { name: ship_name, logicalType: string, physicalType: "varchar(40)", logicalTypeOptions: { maxLength: 40 } }
+      - { name: ship_address, logicalType: string, physicalType: "varchar(60)", logicalTypeOptions: { maxLength: 60 }, classification: restricted }
+      - { name: ship_city, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+      - { name: ship_region, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+      - { name: ship_postal_code, logicalType: string, physicalType: "varchar(10)", logicalTypeOptions: { maxLength: 10 }, classification: restricted }
+      - { name: ship_country, logicalType: string, physicalType: "varchar(15)", logicalTypeOptions: { maxLength: 15 } }
+
+  - name: order_details
+    physicalName: public.order_details
+    physicalType: table
+    description: >-
+      Itens do pedido, um por (order_id, product_id). Valor do item = unit_price * quantity * (1 - discount);
+      unit_price e discount são real (float4).
+    customProperties:
+      - property: consumidoPor
+        value: [employee_kpi_1997.sql, employee_sales_performance.sql, product_revenue_by_category.sql]
+    quality:
+      - id: order_details_nao_vazia
+        name: Tabela de itens não vazia
+        description: "Observado em 2026-12-03: 2155 linhas."
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - name: order_id
+        logicalType: integer
+        physicalType: smallint
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        relationships:
+          - to: orders.order_id
+      - name: product_id
+        logicalType: integer
+        physicalType: smallint
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 2
+        relationships:
+          - to: products.product_id
+      - name: unit_price
+        logicalType: number
+        physicalType: real
+        required: true
+        description: Preço unitário praticado na venda (pode diferir de products.unit_price).
+        quality:
+          - id: preco_item_nao_negativo
+            name: Preço do item não negativo
+            description: "Observado em 2026-12-03: 0 negativos em 2155 linhas."
+            type: sql
+            query: |
+              SELECT COUNT(*) FROM public.order_details WHERE unit_price < 0
+            mustBe: 0
+            dimension: accuracy
+            severity: error
+            customProperties:
+              - { property: origem, value: inferido }
+      - name: quantity
+        logicalType: integer
+        physicalType: smallint
+        required: true
+        quality:
+          - id: quantidade_positiva
+            name: Quantidade maior que zero
+            description: "Observado em 2026-12-03: 0 linhas com quantity <= 0 em 2155."
+            type: sql
+            query: |
+              SELECT COUNT(*) FROM public.order_details WHERE quantity <= 0
+            mustBe: 0
+            dimension: accuracy
+            severity: error
+            customProperties:
+              - { property: origem, value: inferido }
+      - name: discount
+        logicalType: number
+        physicalType: real
+        required: true
+        description: Desconto como fração do valor (0.05 = 5%). Observados 0 a 0.25.
+        quality:
+          - id: desconto_entre_0_e_1
+            name: Desconto é fração em [0, 1)
+            description: "Observado em 2026-12-03: 0 linhas fora de [0, 1) em 2155."
+            type: sql
+            query: |
+              SELECT COUNT(*) FROM public.order_details WHERE discount < 0 OR discount >= 1
+            mustBe: 0
+            dimension: conformity
+            severity: error
+            customProperties:
+              - { property: origem, value: inferido }

@@ -24,14 +24,14 @@ Você é um revisor sênior de SQL para engenharia de dados. Procure problemas r
    - "a coluna existe com esse tipo?"
 
    Use as notas de `.agent-notes/` quando existirem. **Achado confirmado pelo schema sobe de confiança, e isso deve aparecer na mensagem** (ex.: "PK de `addresses` é `(customer_id, address_id)`").
-6. **Contrato de dados.** Se existir `examples/<banco>/contract.odcs.yaml`, leia `description.limitations` e, das tabelas que a query usa, a `description`, as descrições de coluna, o `transformLogic` e as regras de `quality`. O contrato diz **o que o dado significa**, e o banco não diz:
+6. **Contrato de dados.** Se existir `examples/<banco>/results/contract.odcs.yaml`, leia `description.limitations` e, das tabelas que a query usa, a `description`, as descrições de coluna, o `transformLogic` e as regras de `quality`. O contrato diz **o que o dado significa**, e o banco não diz:
    - "salário anual vigente no período, não valor pago" → somar `amount` é erro;
    - "TotalDue inclui imposto e frete" → usar como receita é erro;
    - "vigente = `to_date` '9999-01-01'" → contar sem esse filtro é erro.
 
    Achado que contradiz o contrato cita o contrato como evidência (ex.: "o contrato `db_employees-rh` define `amount` como taxa anual"). Contrato com `status: draft` é evidência, mas diga que ainda não foi aprovado.
 7. **Julgamento**, pelo checklist abaixo.
-8. **Entregue** no formato de saída. Se o usuário pedir arquivo, salve o Markdown onde ele indicar.
+8. **Entregue** no formato de saída. Se o usuário pedir arquivo, salve o Markdown em `examples/<banco>/results/review.md` (ou onde ele indicar).
 
 ## Checklist (em ordem de importância)
 

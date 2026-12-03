@@ -1,0 +1,195 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: chinook-vendas-catalogo
+version: 0.1.0
+name: Chinook - vendas e catálogo musical
+status: draft
+description:
+  purpose: >-
+    Catálogo musical (artistas, álbuns, faixas, gêneros, playlists) e linhas de venda de faixas,
+    usados para medir receita por artista e por gênero e para auditar o catálogo sem vendas.
+  usage: >-
+    Consumidores conhecidos: examples/chinook/artists_catalog_coverage.sql (time editorial),
+    examples/chinook/genre_revenue_breakdown.sql (relatório de licenciamento às gravadoras),
+    examples/chinook/top_artists_revenue.sql (painel executivo de royalties),
+    examples/chinook/unsold_tracks_audit.sql (auditoria de catálogo).
+  limitations: >-
+    Cobre só as 6 tabelas lidas pelos consumidores; invoice, customer, employee, playlist e media_type
+    ficam fora (as FKs para elas são citadas nas descrições). Receita = SUM(invoice_line.unit_price * quantity);
+    o banco não tem descrições de colunas nem CHECK constraints, então domínios e significados vêm só dos dados.
+    playlist_track é N:N: cada faixa está em 2 a 5 playlists (todas as 3503 em 2026-12-03), então juntar
+    playlist_track a vendas multiplica a receita. Não existe atributo de playlist "ativa".
+    PROBLEMAS CONHECIDOS NOS DADOS (2026-12-03): nenhum; todas as regras sugeridas passaram.
+servers:
+  - server: local-postgresql-public
+    type: postgresql
+    environment: dev
+    host: localhost
+    port: 5432
+    database: chinook
+    schema: public
+schema:
+  - name: artist
+    physicalName: public.artist
+    physicalType: table
+    description: "Artistas do catálogo. 275 linhas em 2026-12-03; 71 sem álbum e 110 sem nenhuma venda."
+    customProperties:
+      - property: consumidoPor
+        value: [artists_catalog_coverage.sql, top_artists_revenue.sql]
+    properties:
+      - { name: artist_id, physicalType: integer, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - name: name
+        physicalType: "character varying(120)"
+        logicalType: string
+        logicalTypeOptions: { maxLength: 120 }
+        description: "Nome do artista. Nullable no banco; 0 nulos e 0 nomes repetidos em 2026-12-03."
+
+  - name: album
+    physicalName: public.album
+    physicalType: table
+    description: "Álbuns, cada um de um artista (FK album.artist_id -> artist). 347 linhas em 2026-12-03."
+    customProperties:
+      - property: consumidoPor
+        value: [artists_catalog_coverage.sql, top_artists_revenue.sql]
+    properties:
+      - { name: album_id, physicalType: integer, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - { name: title, physicalType: "character varying(160)", logicalType: string, logicalTypeOptions: { maxLength: 160 }, required: true }
+      - name: artist_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        relationships:
+          - to: artist.artist_id
+
+  - name: genre
+    physicalName: public.genre
+    physicalType: table
+    description: "Gêneros musicais. 25 linhas em 2026-12-03."
+    customProperties:
+      - property: consumidoPor
+        value: [genre_revenue_breakdown.sql]
+    properties:
+      - { name: genre_id, physicalType: integer, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - name: name
+        physicalType: "character varying(120)"
+        logicalType: string
+        logicalTypeOptions: { maxLength: 120 }
+        description: "Nome do gênero. Nullable no banco; 0 nulos e 0 nomes repetidos em 2026-12-03."
+
+  - name: track
+    physicalName: public.track
+    physicalType: table
+    description: >-
+      Faixas do catálogo (FKs para album, genre e media_type; media_type fora do contrato).
+      3503 linhas em 2026-12-03; 1519 nunca vendidas.
+    customProperties:
+      - property: consumidoPor
+        value: [artists_catalog_coverage.sql, genre_revenue_breakdown.sql, top_artists_revenue.sql, unsold_tracks_audit.sql]
+    quality:
+      - id: track_nao_vazia
+        name: Catálogo de faixas não vazio
+        description: "Observado em 2026-12-03: 3503 linhas."
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - { name: track_id, physicalType: integer, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - { name: name, physicalType: "character varying(200)", logicalType: string, logicalTypeOptions: { maxLength: 200 }, required: true }
+      - name: album_id
+        physicalType: integer
+        logicalType: integer
+        description: "Nullable no banco, mas os consumidores juntam track a album por ela: faixa sem álbum some da receita por artista."
+        relationships:
+          - to: album.album_id
+        quality:
+          - id: track_album_id_sem_nulos
+            name: Toda faixa tem álbum
+            description: "Observado em 2026-12-03: 0 nulos em 3503 linhas."
+            metric: nullValues
+            mustBe: 0
+            dimension: completeness
+            severity: error
+      - { name: media_type_id, physicalType: integer, logicalType: integer, required: true, description: "FK para media_type.media_type_id (tabela fora do contrato)." }
+      - name: genre_id
+        physicalType: integer
+        logicalType: integer
+        description: "Nullable no banco, mas genre_revenue_breakdown.sql junta track a genre por ela: faixa sem gênero some da receita por gênero."
+        relationships:
+          - to: genre.genre_id
+        quality:
+          - id: track_genre_id_sem_nulos
+            name: Toda faixa tem gênero
+            description: "Observado em 2026-12-03: 0 nulos em 3503 linhas."
+            metric: nullValues
+            mustBe: 0
+            dimension: completeness
+            severity: error
+      - { name: composer, physicalType: "character varying(220)", logicalType: string, logicalTypeOptions: { maxLength: 220 } }
+      - { name: milliseconds, physicalType: integer, logicalType: integer, required: true }
+      - { name: bytes, physicalType: integer, logicalType: integer }
+      - { name: unit_price, physicalType: "numeric(10,2)", logicalType: number, required: true }
+
+  - name: invoice_line
+    physicalName: public.invoice_line
+    physicalType: table
+    description: >-
+      Linhas de venda: uma faixa vendida numa fatura. Receita da linha = unit_price * quantity
+      (FK invoice_id -> invoice.invoice_id, tabela fora do contrato; em 2026-12-03 invoice.total = soma das linhas
+      em todas as 412 faturas). 2240 linhas em 2026-12-03, faturas de 2021-01-01 a 2025-12-22.
+    customProperties:
+      - property: consumidoPor
+        value: [artists_catalog_coverage.sql, genre_revenue_breakdown.sql, top_artists_revenue.sql, unsold_tracks_audit.sql]
+    quality:
+      - id: invoice_line_nao_vazia
+        name: Há linhas de venda
+        description: "Observado em 2026-12-03: 2240 linhas."
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+      - id: preco_venda_igual_preco_catalogo
+        name: Preço vendido igual ao preço de catálogo da faixa
+        description: >-
+          Observado em 2026-12-03: 0 divergências em 2240 linhas. Sugestão: confirme se mudanças de preço de
+          catálogo são possíveis (aí a regra deve ser descartada).
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM public.invoice_line il
+            JOIN public.track t ON t.track_id = il.track_id
+           WHERE il.unit_price <> t.unit_price
+        mustBe: 0
+        dimension: consistency
+        severity: warning
+    properties:
+      - { name: invoice_line_id, physicalType: integer, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - { name: invoice_id, physicalType: integer, logicalType: integer, required: true, description: "FK para invoice.invoice_id (tabela fora do contrato)." }
+      - name: track_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        relationships:
+          - to: track.track_id
+      - { name: unit_price, physicalType: "numeric(10,2)", logicalType: number, required: true, description: "Preço unitário na venda. Observado em 2026-12-03: entre 0.99 e 1.99." }
+      - { name: quantity, physicalType: integer, logicalType: integer, required: true, description: "Quantidade vendida. Observado em 2026-12-03: sempre 1." }
+
+  - name: playlist_track
+    physicalName: public.playlist_track
+    physicalType: table
+    description: >-
+      Associação N:N entre playlist (fora do contrato; FK playlist_id -> playlist.playlist_id) e track.
+      8715 linhas em 2026-12-03; toda faixa está em 2 a 5 playlists, e há playlists com o mesmo nome
+      (Music, TV Shows, Movies, Audiobooks). Juntar esta tabela a vendas multiplica a receita.
+    customProperties:
+      - property: consumidoPor
+        value: [genre_revenue_breakdown.sql]
+    properties:
+      - { name: playlist_id, physicalType: integer, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - name: track_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 2
+        relationships:
+          - to: track.track_id

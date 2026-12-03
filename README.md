@@ -39,8 +39,8 @@ A IA escolhe sozinha quais skills usar, consultando o [ROUTE.md](ROUTE.md).
 
 | O quê | Onde |
 |---|---|
-| Queries de exemplo e o contrato ODCS de cada banco | `examples/<banco>/`: os `.sql` e o `contract.odcs.yaml`. Os problemas encontrados nos dados estão no `description.limitations` do contrato |
-| Revisão de 24 queries em 5 bancos, com planos de execução e monitoramento | [examples/REVIEW.md](examples/REVIEW.md) |
+| Queries de exemplo de cada banco (a entrada) | `examples/<banco>/*.sql` |
+| O que os agentes produziram para o banco | `examples/<banco>/results/`: `contract.odcs.yaml` (contrato ODCS), `check.md` (o banco cumpre o contrato?) e `review.md` (revisão das queries) |
 
 ## Como os contratos funcionam
 
@@ -55,11 +55,12 @@ banco → rascunho ODCS      banco × contrato               contrato antigo × 
   SLA, PII, dados ruins)     NÃO CUMPRE                     certa e os arquivos afetados
 ```
 
-O único arquivo gerado é o contrato, no padrão ODCS, em `examples/<banco>/contract.odcs.yaml`. Pendências e vereditos vêm na conversa. Um exemplo do diff detectando uma mudança que quebra 5 queries está em [evals/contract-diff/RESULTS.md](evals/contract-diff/RESULTS.md).
+O contrato fica em `examples/<banco>/results/contract.odcs.yaml`, no padrão ODCS. Vereditos vêm na conversa, ou em `results/check.md` quando você pede para salvar. Um exemplo do diff detectando uma mudança que quebra 5 queries está em [evals/contract-diff/RESULTS.md](evals/contract-diff/RESULTS.md).
 
-Três princípios:
+Quatro princípios:
 - **A IA descobre, você promete.** Ela lê o banco e propõe; o contrato só vira `active` quando você aprovar.
 - **Toda regra é testada nos dados** antes de entrar. As que falham hoje não viram regra: ficam registradas como problema conhecido no `description.limitations`, e você decide se corrige o dado ou descarta a regra.
+- **A checagem não depende da IA.** O `tools/contract_compile.py` transforma o contrato em SQL, sempre o mesmo para o mesmo contrato, e traduz para qualquer plataforma (`--dialect duckdb`, `databricks`, `snowflake`, `bigquery`...). A IA só roda e interpreta.
 - **Contratos válidos de verdade.** Todo YAML passa pelo JSON Schema oficial do ODCS v3.2.0 (também no CI).
 
 ## Segurança
@@ -72,8 +73,8 @@ Três princípios:
 
 ```
 ── O QUE OS AGENTES PRODUZIRAM ─────────────────────────────────────────────
-examples/                 uma pasta por banco: queries de exemplo + contract.odcs.yaml
-  REVIEW.md               relatórios salvos a pedido
+examples/<banco>/         queries de exemplo do banco (a entrada)
+  results/                o que os agentes geraram: contract.odcs.yaml, check.md, review.md
 
 ── O QUE DEFINE OS AGENTES ─────────────────────────────────────────────────
 AGENTS.md                 regras e mapa do projeto (lido pela IA em toda sessão: mantenha curto)
@@ -84,17 +85,18 @@ ROUTE.md                  pedido → sequência de skills
   sql-review, sql-explain-plan, sql-suggest-fix              SQL: revisão, plano, correção
   contract-generate, contract-check, contract-diff           contratos ODCS
   eval-skills                                                avalia uma skill
-tools/                    o pouco que é código: regras SQL, consulta read-only e o JSON Schema oficial do ODCS
+tools/                    o pouco que é código: regras SQL, compilador de contratos, consulta read-only e o JSON Schema do ODCS
 setup/                    como configurar o .env e o usuário somente leitura
 docs/                     arquitetura e como criar skills novas
 
 ── O TREINO DOS AGENTES ────────────────────────────────────────────────────
 evals/                    casos de teste de cada skill (fixtures + gabarito) e o histórico de resultados
-tests/                    testes das regras SQL (pytest)
+tests/                    testes das regras SQL e do compilador de contratos (pytest)
 ```
 
 ## Documentação
 
+- [docs/historia-db_employees.md](docs/historia-db_employees.md): **comece por aqui.** A história de tudo o que os agentes fazem, contada num banco real.
 - [docs/arquitetura.md](docs/arquitetura.md): por que skills em vez de código, custo de tokens, segurança em camadas, CLI ou MCP.
 - [docs/criando-skills.md](docs/criando-skills.md): como criar uma skill ou um agente novo.
 - [setup/README.md](setup/README.md): credenciais e usuário somente leitura.
@@ -102,8 +104,9 @@ tests/                    testes das regras SQL (pytest)
 ## Para quem desenvolve
 
 ```powershell
-.\.venv\Scripts\python -m pytest -q                                                          # regras SQL
-.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json examples/*/contract.odcs.yaml
+.\.venv\Scripts\python -m pytest -q                                                          # regras SQL + compilador
+.\.venv\Scripts\python tools/contract_compile.py examples/pagila/results/contract.odcs.yaml -d duckdb   # SQL de checagem
+.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json examples/*/results/contract.odcs.yaml
 ```
 
 Mudou uma skill? Peça à IA "use a skill eval-skills em <skill>" antes e depois, e compare com o `RESULTS.md` da pasta de evals.

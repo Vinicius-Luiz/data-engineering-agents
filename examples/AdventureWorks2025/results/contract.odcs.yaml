@@ -1,0 +1,430 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: AdventureWorks2025-vendas-produtos
+version: 0.1.0
+name: AdventureWorks2025 - vendas, produtos e vendedores
+status: draft
+description:
+  purpose: >-
+    Pedidos de venda (cabeçalho e itens), catálogo de produtos com subcategoria e categoria, vendedores,
+    territórios e as pessoas (nomes) ligadas aos vendedores. Base das análises de receita por produto,
+    por território e por vendedor.
+  usage: >-
+    Consumidores conhecidos (examples/AdventureWorks2025/): product_hierarchy_revenue.sql (análise de portfólio),
+    product_revenue_by_category.sql (painel de mix de produtos), salesperson_annual_kpi.sql (dashboard executivo
+    de Sales Performance), salesperson_orders_report.sql (relatório semanal de metas), territory_sales_summary.sql
+    (relatório regional trimestral ao CFO).
+  limitations: >-
+    Escopo: só as 8 tabelas lidas pelos consumidores acima; FKs para tabelas fora do contrato (Customer, Address,
+    SpecialOfferProduct, Employee, ShipMethod, CreditCard, CurrencyRate, CountryRegion, ProductModel, UnitMeasure,
+    BusinessEntity) são citadas na descrição da coluna, não como relationships. Receita: TotalDue = SubTotal + TaxAmt +
+    Freight (inclui imposto e frete); a receita de produtos é SalesOrderDetail.LineTotal ou SalesOrderHeader.SubTotal.
+    Dados observados em 2026-12-03 vão de 2022-05-30 a 2025-06-29 (2025 parcial; última ModifiedDate 2025-07-06).
+    SalesPerson.TerritoryID é o território ATUAL do vendedor, não o do pedido (1.326 pedidos têm território diferente).
+    PROBLEMAS CONHECIDOS NOS DADOS (2026-12-03): nenhuma regra testada falhou. Observação: em 695 pedidos SubTotal
+    (money, 4 casas) difere de SUM(LineTotal) (numeric, 6 casas) em até 0,00005, só arredondamento; a regra
+    soh_subtotal_igual_soma_itens usa tolerância de 0,0001 (1 unidade de money). Confirmar com o dono se a tolerância
+    é aceita.
+servers:
+  - server: local-sqlserver-Sales
+    type: sqlserver
+    environment: dev
+    host: localhost
+    port: 1433
+    database: AdventureWorks2025
+    schema: Sales
+  - server: local-sqlserver-Production
+    type: sqlserver
+    environment: dev
+    host: localhost
+    port: 1433
+    database: AdventureWorks2025
+    schema: Production
+  - server: local-sqlserver-Person
+    type: sqlserver
+    environment: dev
+    host: localhost
+    port: 1433
+    database: AdventureWorks2025
+    schema: Person
+schema:
+  - name: SalesOrderHeader
+    physicalName: Sales.SalesOrderHeader
+    physicalType: table
+    description: >-
+      General sales order information. Uma linha por pedido (PK SalesOrderID). CHECKs entre colunas:
+      DueDate >= OrderDate (CK_SalesOrderHeader_DueDate) e ShipDate >= OrderDate ou NULL (CK_SalesOrderHeader_ShipDate).
+      88% dos pedidos (27.659 de 31.465) são online e não têm vendedor (SalesPersonID NULL).
+    customProperties:
+      - property: consumidoPor
+        value: [salesperson_annual_kpi.sql, salesperson_orders_report.sql, territory_sales_summary.sql]
+    quality:
+      - id: soh_volume
+        name: Tabela de pedidos não vazia
+        description: "Observado em 2026-12-03: 31.465 linhas."
+        type: library
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+      - id: soh_subtotal_igual_soma_itens
+        name: SubTotal do pedido = soma de LineTotal dos itens
+        description: >-
+          A descrição do banco diz que SubTotal é SUM(SalesOrderDetail.LineTotal); não há constraint que garanta.
+          Tolerância de 0,0001 (arredondamento money x numeric(38,6)). Observado em 2026-12-03: 0 violações em
+          31.465 pedidos (695 diferem em até 0,00005).
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM Sales.SalesOrderHeader h
+           WHERE ABS(h.SubTotal - (SELECT ISNULL(SUM(d.LineTotal), 0) FROM Sales.SalesOrderDetail d
+                                    WHERE d.SalesOrderID = h.SalesOrderID)) > 0.0001
+        mustBe: 0
+        dimension: consistency
+        severity: error
+      - id: soh_pedido_tem_itens
+        name: Todo pedido tem ao menos um item
+        description: "Observado em 2026-12-03: 0 pedidos sem itens."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM Sales.SalesOrderHeader h
+           WHERE NOT EXISTS (SELECT 1 FROM Sales.SalesOrderDetail d WHERE d.SalesOrderID = h.SalesOrderID)
+        mustBe: 0
+        dimension: completeness
+        severity: warning
+      - id: soh_flag_online_coerente_com_vendedor
+        name: OnlineOrderFlag coerente com SalesPersonID
+        description: >-
+          Descrição do banco: 0 = pedido feito por vendedor, 1 = online. Pedido online não tem vendedor e pedido
+          de vendedor tem SalesPersonID. Observado em 2026-12-03: 0 violações.
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM Sales.SalesOrderHeader
+           WHERE (OnlineOrderFlag = 1 AND SalesPersonID IS NOT NULL) OR (OnlineOrderFlag = 0 AND SalesPersonID IS NULL)
+        mustBe: 0
+        dimension: consistency
+        severity: warning
+    properties:
+      - { name: SalesOrderID, logicalType: integer, physicalType: int, required: true, primaryKey: true, primaryKeyPosition: 1, unique: true, description: "Primary key." }
+      - { name: RevisionNumber, logicalType: integer, physicalType: tinyint, required: true, description: "Incremental number to track changes to the sales order over time." }
+      - { name: OrderDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Dates the sales order was created. Sem índice." }
+      - { name: DueDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date the order is due to the customer." }
+      - { name: ShipDate, logicalType: timestamp, physicalType: datetime, description: "Date the order was shipped to the customer." }
+      - name: Status
+        logicalType: integer
+        physicalType: tinyint
+        required: true
+        logicalTypeOptions: { minimum: 0, maximum: 8 }
+        description: >-
+          Order current status. 1 = In process; 2 = Approved; 3 = Backordered; 4 = Rejected; 5 = Shipped; 6 = Cancelled.
+          A CHECK CK_SalesOrderHeader_Status aceita 0 a 8; o domínio documentado é 1 a 6. Hoje todos os pedidos têm Status 5.
+        quality:
+          - id: soh_status_dominio_documentado
+            name: Status dentro do domínio documentado (1 a 6)
+            description: "Observado em 2026-12-03: 0 valores fora de 1-6."
+            type: library
+            metric: invalidValues
+            arguments: { validValues: [1, 2, 3, 4, 5, 6] }
+            mustBe: 0
+            dimension: conformity
+            severity: warning
+      - { name: OnlineOrderFlag, logicalType: boolean, physicalType: bit, required: true, description: "0 = Order placed by sales person. 1 = Order placed online by customer. Tipo alias dbo.Flag." }
+      - { name: SalesOrderNumber, logicalType: string, physicalType: nvarchar(25), required: true, unique: true, logicalTypeOptions: { maxLength: 25 }, transformLogic: "ISNULL(N'SO' + CONVERT(nvarchar(23), SalesOrderID), N'*** ERROR ***')", description: "Unique sales order identification number. Coluna calculada." }
+      - { name: PurchaseOrderNumber, logicalType: string, physicalType: nvarchar(25), logicalTypeOptions: { maxLength: 25 }, description: "Customer purchase order number reference. Tipo alias dbo.OrderNumber." }
+      - { name: AccountNumber, logicalType: string, physicalType: nvarchar(15), logicalTypeOptions: { maxLength: 15 }, classification: restricted, description: "Financial accounting number reference. Tipo alias dbo.AccountNumber." }
+      - { name: CustomerID, logicalType: integer, physicalType: int, required: true, description: "Customer identification number. FK declarada para Sales.Customer.CustomerID (fora do contrato)." }
+      - name: SalesPersonID
+        logicalType: integer
+        physicalType: int
+        description: >-
+          Sales person who created the sales order. NULL em pedidos online (27.659 de 31.465 em 2026-12-03).
+        relationships:
+          - to: SalesPerson.BusinessEntityID
+      - name: TerritoryID
+        logicalType: integer
+        physicalType: int
+        description: Territory in which the sale was made. Nullable no banco, mas usada em join pelos consumidores.
+        relationships:
+          - to: SalesTerritory.TerritoryID
+        quality:
+          - id: soh_territorio_preenchido
+            name: Todo pedido tem território
+            description: "Coluna nullable usada em join (territory_sales_summary.sql). Observado em 2026-12-03: 0 nulos."
+            type: library
+            metric: nullValues
+            mustBe: 0
+            dimension: completeness
+            severity: error
+      - { name: BillToAddressID, logicalType: integer, physicalType: int, required: true, description: "Customer billing address. FK declarada para Person.Address.AddressID (fora do contrato)." }
+      - { name: ShipToAddressID, logicalType: integer, physicalType: int, required: true, description: "Customer shipping address. FK declarada para Person.Address.AddressID (fora do contrato)." }
+      - { name: ShipMethodID, logicalType: integer, physicalType: int, required: true, description: "Shipping method. FK declarada para Purchasing.ShipMethod.ShipMethodID (fora do contrato)." }
+      - { name: CreditCardID, logicalType: integer, physicalType: int, classification: restricted, description: "Credit card identification number. FK declarada para Sales.CreditCard.CreditCardID (fora do contrato)." }
+      - { name: CreditCardApprovalCode, logicalType: string, physicalType: varchar(15), logicalTypeOptions: { maxLength: 15 }, classification: restricted, description: "Approval code provided by the credit card company." }
+      - { name: CurrencyRateID, logicalType: integer, physicalType: int, description: "Currency exchange rate used. FK declarada para Sales.CurrencyRate.CurrencyRateID (fora do contrato)." }
+      - { name: SubTotal, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Sales subtotal. Computed as SUM(SalesOrderDetail.LineTotal) for the appropriate SalesOrderID (não é coluna calculada; ver regra soh_subtotal_igual_soma_itens). CHECK SubTotal >= 0." }
+      - { name: TaxAmt, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Tax amount. CHECK TaxAmt >= 0." }
+      - { name: Freight, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Shipping cost. CHECK Freight >= 0." }
+      - name: TotalDue
+        logicalType: number
+        physicalType: money
+        required: true
+        transformLogic: ISNULL(SubTotal + TaxAmt + Freight, 0)
+        description: >-
+          Total due from customer. Coluna calculada (não persistida) = SubTotal + TaxAmt + Freight: inclui imposto e frete,
+          não é receita de vendas (em 2026-12-03, TotalDue soma 123,2 mi contra 109,8 mi de SubTotal, +12,2%).
+      - { name: Comment, logicalType: string, physicalType: nvarchar(128), logicalTypeOptions: { maxLength: 128 }, description: "Sales representative comments." }
+      - { name: rowguid, logicalType: string, physicalType: uniqueidentifier, required: true, unique: true, description: "ROWGUIDCOL number uniquely identifying the record." }
+      - { name: ModifiedDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date and time the record was last updated." }
+
+  - name: SalesOrderDetail
+    physicalName: Sales.SalesOrderDetail
+    physicalType: table
+    description: >-
+      Individual products associated with a specific sales order. Uma linha por item (PK SalesOrderID, SalesOrderDetailID).
+      FK composta (SpecialOfferID, ProductID) para Sales.SpecialOfferProduct (fora do contrato), que por sua vez tem FK para
+      Production.Product: por isso ProductID sempre existe em Product, sem FK direta.
+    customProperties:
+      - property: consumidoPor
+        value: [product_hierarchy_revenue.sql, product_revenue_by_category.sql]
+    quality:
+      - id: sod_volume
+        name: Tabela de itens não vazia
+        description: "Observado em 2026-12-03: 121.317 linhas."
+        type: library
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - name: SalesOrderID
+        logicalType: integer
+        physicalType: int
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        description: Primary key. Foreign key to SalesOrderHeader.SalesOrderID.
+        relationships:
+          - to: SalesOrderHeader.SalesOrderID
+      - { name: SalesOrderDetailID, logicalType: integer, physicalType: int, required: true, primaryKey: true, primaryKeyPosition: 2, description: "Primary key. One incremental unique number per product sold." }
+      - { name: CarrierTrackingNumber, logicalType: string, physicalType: nvarchar(25), logicalTypeOptions: { maxLength: 25 }, description: "Shipment tracking number supplied by the shipper." }
+      - { name: OrderQty, logicalType: integer, physicalType: smallint, required: true, logicalTypeOptions: { exclusiveMinimum: 0 }, description: "Quantity ordered per product. CHECK OrderQty > 0." }
+      - name: ProductID
+        logicalType: integer
+        physicalType: int
+        required: true
+        description: >-
+          Product sold to customer. Sem FK direta para Product; garantido pela FK (SpecialOfferID, ProductID) ->
+          Sales.SpecialOfferProduct, que tem FK para Production.Product.
+        relationships:
+          - to: Product.ProductID
+            customProperties:
+              - { property: origem, value: inferido }
+      - { name: SpecialOfferID, logicalType: integer, physicalType: int, required: true, description: "Promotional code. Parte da FK para Sales.SpecialOfferProduct (fora do contrato)." }
+      - { name: UnitPrice, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Selling price of a single product. CHECK UnitPrice >= 0." }
+      - { name: UnitPriceDiscount, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Discount amount. CHECK UnitPriceDiscount >= 0." }
+      - name: LineTotal
+        logicalType: number
+        physicalType: "numeric(38,6)"
+        required: true
+        transformLogic: ISNULL(UnitPrice * (1.0 - UnitPriceDiscount) * OrderQty, 0.0)
+        description: Per product subtotal (receita do item, sem imposto e frete). Coluna calculada, não persistida.
+      - { name: rowguid, logicalType: string, physicalType: uniqueidentifier, required: true, unique: true, description: "ROWGUIDCOL number uniquely identifying the record." }
+      - { name: ModifiedDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date and time the record was last updated." }
+
+  - name: SalesPerson
+    physicalName: Sales.SalesPerson
+    physicalType: table
+    description: >-
+      Sales representative current information. Uma linha por vendedor (17). O nome do vendedor está em Person.Person
+      (mesmo BusinessEntityID).
+    customProperties:
+      - property: consumidoPor
+        value: [salesperson_annual_kpi.sql, salesperson_orders_report.sql]
+    properties:
+      - name: BusinessEntityID
+        logicalType: integer
+        physicalType: int
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        unique: true
+        description: >-
+          Primary key. FK declarada para HumanResources.Employee.BusinessEntityID (fora do contrato), que tem FK para
+          Person.Person: por isso todo vendedor existe em Person, sem FK direta.
+        relationships:
+          - to: Person.BusinessEntityID
+            customProperties:
+              - { property: origem, value: inferido }
+      - name: TerritoryID
+        logicalType: integer
+        physicalType: int
+        description: >-
+          Territory currently assigned to. É o território ATUAL, não o do pedido: 3 de 17 vendedores não têm território
+          e 1.326 pedidos têm SalesOrderHeader.TerritoryID diferente deste (2026-12-03).
+        relationships:
+          - to: SalesTerritory.TerritoryID
+      - { name: SalesQuota, logicalType: number, physicalType: money, logicalTypeOptions: { exclusiveMinimum: 0 }, classification: restricted, description: "Projected yearly sales. CHECK SalesQuota > 0." }
+      - { name: Bonus, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, classification: restricted, description: "Bonus due if quota is met. CHECK Bonus >= 0." }
+      - { name: CommissionPct, logicalType: number, physicalType: smallmoney, required: true, logicalTypeOptions: { minimum: 0 }, classification: restricted, description: "Commision percent received per sale. CHECK CommissionPct >= 0." }
+      - { name: SalesYTD, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Sales total year to date. CHECK SalesYTD >= 0." }
+      - { name: SalesLastYear, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Sales total of previous year. CHECK SalesLastYear >= 0." }
+      - { name: rowguid, logicalType: string, physicalType: uniqueidentifier, required: true, unique: true, description: "ROWGUIDCOL number uniquely identifying the record." }
+      - { name: ModifiedDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date and time the record was last updated." }
+
+  - name: SalesTerritory
+    physicalName: Sales.SalesTerritory
+    physicalType: table
+    description: Sales territory lookup table. Uma linha por território (10).
+    customProperties:
+      - property: consumidoPor
+        value: [salesperson_annual_kpi.sql, territory_sales_summary.sql]
+    properties:
+      - { name: TerritoryID, logicalType: integer, physicalType: int, required: true, primaryKey: true, primaryKeyPosition: 1, unique: true, description: "Primary key for SalesTerritory records." }
+      - { name: Name, logicalType: string, physicalType: nvarchar(50), required: true, unique: true, logicalTypeOptions: { maxLength: 50 }, description: "Sales territory description. Tipo alias dbo.Name." }
+      - { name: CountryRegionCode, logicalType: string, physicalType: nvarchar(3), required: true, logicalTypeOptions: { maxLength: 3 }, description: "ISO standard country or region code. FK declarada para Person.CountryRegion (fora do contrato)." }
+      - { name: Group, logicalType: string, physicalType: nvarchar(50), required: true, logicalTypeOptions: { maxLength: 50 }, description: "Geographic area to which the sales territory belong. Palavra reservada; use [Group]." }
+      - { name: SalesYTD, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Sales in the territory year to date. CHECK SalesYTD >= 0." }
+      - { name: SalesLastYear, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Sales in the territory the previous year. CHECK SalesLastYear >= 0." }
+      - { name: CostYTD, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Business costs in the territory year to date. CHECK CostYTD >= 0." }
+      - { name: CostLastYear, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Business costs in the territory the previous year. CHECK CostLastYear >= 0." }
+      - { name: rowguid, logicalType: string, physicalType: uniqueidentifier, required: true, unique: true, description: "ROWGUIDCOL number uniquely identifying the record." }
+      - { name: ModifiedDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date and time the record was last updated." }
+
+  - name: Product
+    physicalName: Production.Product
+    physicalType: table
+    description: >-
+      Products sold or used in the manufacturing of sold products. Uma linha por produto (504). CHECK entre colunas:
+      SellEndDate >= SellStartDate ou NULL (CK_Product_SellEndDate). 209 produtos não têm subcategoria, mas nenhum deles
+      foi vendido.
+    customProperties:
+      - property: consumidoPor
+        value: [product_hierarchy_revenue.sql, product_revenue_by_category.sql]
+    quality:
+      - id: produto_vendido_tem_subcategoria
+        name: Todo produto vendido tem subcategoria
+        description: >-
+          ProductSubcategoryID é nullable, mas os consumidores agrupam a receita por subcategoria/categoria.
+          Observado em 2026-12-03: 0 produtos vendidos sem subcategoria (209 produtos sem subcategoria, nenhum vendido).
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM Production.Product p
+           WHERE p.ProductSubcategoryID IS NULL
+             AND EXISTS (SELECT 1 FROM Sales.SalesOrderDetail d WHERE d.ProductID = p.ProductID)
+        mustBe: 0
+        dimension: consistency
+        severity: warning
+    properties:
+      - { name: ProductID, logicalType: integer, physicalType: int, required: true, primaryKey: true, primaryKeyPosition: 1, unique: true, description: "Primary key for Product records." }
+      - { name: Name, logicalType: string, physicalType: nvarchar(50), required: true, unique: true, logicalTypeOptions: { maxLength: 50 }, description: "Name of the product. Tipo alias dbo.Name." }
+      - { name: ProductNumber, logicalType: string, physicalType: nvarchar(25), required: true, unique: true, logicalTypeOptions: { maxLength: 25 }, description: "Unique product identification number." }
+      - { name: MakeFlag, logicalType: boolean, physicalType: bit, required: true, description: "0 = Product is purchased, 1 = Product is manufactured in-house." }
+      - { name: FinishedGoodsFlag, logicalType: boolean, physicalType: bit, required: true, description: "0 = Product is not a salable item. 1 = Product is salable." }
+      - { name: Color, logicalType: string, physicalType: nvarchar(15), logicalTypeOptions: { maxLength: 15 }, description: "Product color." }
+      - { name: SafetyStockLevel, logicalType: integer, physicalType: smallint, required: true, logicalTypeOptions: { exclusiveMinimum: 0 }, description: "Minimum inventory quantity. CHECK > 0." }
+      - { name: ReorderPoint, logicalType: integer, physicalType: smallint, required: true, logicalTypeOptions: { exclusiveMinimum: 0 }, description: "Inventory level that triggers a purchase order or work order. CHECK > 0." }
+      - { name: StandardCost, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Standard cost of the product. CHECK >= 0." }
+      - { name: ListPrice, logicalType: number, physicalType: money, required: true, logicalTypeOptions: { minimum: 0 }, description: "Selling price. CHECK >= 0." }
+      - { name: Size, logicalType: string, physicalType: nvarchar(5), logicalTypeOptions: { maxLength: 5 }, description: "Product size." }
+      - { name: SizeUnitMeasureCode, logicalType: string, physicalType: nchar(3), logicalTypeOptions: { maxLength: 3 }, description: "Unit of measure for Size column. FK declarada para Production.UnitMeasure (fora do contrato)." }
+      - { name: WeightUnitMeasureCode, logicalType: string, physicalType: nchar(3), logicalTypeOptions: { maxLength: 3 }, description: "Unit of measure for Weight column. FK declarada para Production.UnitMeasure (fora do contrato)." }
+      - { name: Weight, logicalType: number, physicalType: "decimal(8,2)", logicalTypeOptions: { exclusiveMinimum: 0 }, description: "Product weight. CHECK > 0." }
+      - { name: DaysToManufacture, logicalType: integer, physicalType: int, required: true, logicalTypeOptions: { minimum: 0 }, description: "Number of days required to manufacture the product. CHECK >= 0." }
+      - name: ProductLine
+        logicalType: string
+        physicalType: nchar(2)
+        logicalTypeOptions: { maxLength: 2 }
+        description: "R = Road, M = Mountain, T = Touring, S = Standard. CHECK CK_Product_ProductLine compara com UPPER()."
+        enum: [{ value: R, label: Road }, { value: M, label: Mountain }, { value: T, label: Touring }, { value: S, label: Standard }]
+      - name: Class
+        logicalType: string
+        physicalType: nchar(2)
+        logicalTypeOptions: { maxLength: 2 }
+        description: "H = High, M = Medium, L = Low. CHECK CK_Product_Class compara com UPPER()."
+        enum: [{ value: H, label: High }, { value: M, label: Medium }, { value: L, label: Low }]
+      - name: Style
+        logicalType: string
+        physicalType: nchar(2)
+        logicalTypeOptions: { maxLength: 2 }
+        description: "W = Womens, M = Mens, U = Universal. CHECK CK_Product_Style compara com UPPER()."
+        enum: [{ value: W, label: Womens }, { value: M, label: Mens }, { value: U, label: Universal }]
+      - name: ProductSubcategoryID
+        logicalType: integer
+        physicalType: int
+        description: Product is a member of this product subcategory. Nullable (209 de 504 produtos sem subcategoria).
+        relationships:
+          - to: ProductSubcategory.ProductSubcategoryID
+      - { name: ProductModelID, logicalType: integer, physicalType: int, description: "Product is a member of this product model. FK declarada para Production.ProductModel (fora do contrato)." }
+      - { name: SellStartDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date the product was available for sale." }
+      - { name: SellEndDate, logicalType: timestamp, physicalType: datetime, description: "Date the product was no longer available for sale." }
+      - { name: DiscontinuedDate, logicalType: timestamp, physicalType: datetime, description: "Date the product was discontinued." }
+      - { name: rowguid, logicalType: string, physicalType: uniqueidentifier, required: true, unique: true, description: "ROWGUIDCOL number uniquely identifying the record." }
+      - { name: ModifiedDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date and time the record was last updated." }
+
+  - name: ProductSubcategory
+    physicalName: Production.ProductSubcategory
+    physicalType: table
+    description: Product subcategories. See ProductCategory table. Uma linha por subcategoria (37).
+    customProperties:
+      - property: consumidoPor
+        value: [product_hierarchy_revenue.sql, product_revenue_by_category.sql]
+    properties:
+      - { name: ProductSubcategoryID, logicalType: integer, physicalType: int, required: true, primaryKey: true, primaryKeyPosition: 1, unique: true, description: "Primary key for ProductSubcategory records." }
+      - name: ProductCategoryID
+        logicalType: integer
+        physicalType: int
+        required: true
+        description: Product category identification number.
+        relationships:
+          - to: ProductCategory.ProductCategoryID
+      - { name: Name, logicalType: string, physicalType: nvarchar(50), required: true, unique: true, logicalTypeOptions: { maxLength: 50 }, description: "Subcategory description. Tipo alias dbo.Name." }
+      - { name: rowguid, logicalType: string, physicalType: uniqueidentifier, required: true, unique: true, description: "ROWGUIDCOL number uniquely identifying the record." }
+      - { name: ModifiedDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date and time the record was last updated." }
+
+  - name: ProductCategory
+    physicalName: Production.ProductCategory
+    physicalType: table
+    description: High-level product categorization. Uma linha por categoria (4).
+    customProperties:
+      - property: consumidoPor
+        value: [product_hierarchy_revenue.sql, product_revenue_by_category.sql]
+    properties:
+      - { name: ProductCategoryID, logicalType: integer, physicalType: int, required: true, primaryKey: true, primaryKeyPosition: 1, unique: true, description: "Primary key for ProductCategory records." }
+      - { name: Name, logicalType: string, physicalType: nvarchar(50), required: true, unique: true, logicalTypeOptions: { maxLength: 50 }, description: "Category description. Tipo alias dbo.Name." }
+      - { name: rowguid, logicalType: string, physicalType: uniqueidentifier, required: true, unique: true, description: "ROWGUIDCOL number uniquely identifying the record." }
+      - { name: ModifiedDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date and time the record was last updated." }
+
+  - name: Person
+    physicalName: Person.Person
+    physicalType: table
+    description: >-
+      Human beings involved with AdventureWorks: employees, customer contacts, and vendor contacts. Uma linha por pessoa
+      (19.972). Os consumidores só leem o nome dos vendedores. Contém PII.
+    customProperties:
+      - property: consumidoPor
+        value: [salesperson_annual_kpi.sql, salesperson_orders_report.sql]
+    properties:
+      - { name: BusinessEntityID, logicalType: integer, physicalType: int, required: true, primaryKey: true, primaryKeyPosition: 1, unique: true, description: "Primary key for Person records. FK declarada para Person.BusinessEntity (fora do contrato)." }
+      - name: PersonType
+        logicalType: string
+        physicalType: nchar(2)
+        required: true
+        logicalTypeOptions: { maxLength: 2 }
+        description: "Primary type of person. CHECK CK_Person_PersonType compara com UPPER()."
+        enum:
+          - { value: SC, label: Store Contact }
+          - { value: IN, label: Individual (retail) customer }
+          - { value: SP, label: Sales person }
+          - { value: EM, label: Employee (non-sales) }
+          - { value: VC, label: Vendor contact }
+          - { value: GC, label: General contact }
+      - { name: NameStyle, logicalType: boolean, physicalType: bit, required: true, description: "0 = FirstName, LastName (western style); 1 = LastName, FirstName (eastern style). Tipo alias dbo.NameStyle." }
+      - { name: Title, logicalType: string, physicalType: nvarchar(8), logicalTypeOptions: { maxLength: 8 }, classification: restricted, description: "A courtesy title. For example, Mr. or Ms." }
+      - { name: FirstName, logicalType: string, physicalType: nvarchar(50), required: true, logicalTypeOptions: { maxLength: 50 }, classification: restricted, description: "First name of the person. Tipo alias dbo.Name." }
+      - { name: MiddleName, logicalType: string, physicalType: nvarchar(50), logicalTypeOptions: { maxLength: 50 }, classification: restricted, description: "Middle name or middle initial of the person." }
+      - { name: LastName, logicalType: string, physicalType: nvarchar(50), required: true, logicalTypeOptions: { maxLength: 50 }, classification: restricted, description: "Last name of the person. Tipo alias dbo.Name." }
+      - { name: Suffix, logicalType: string, physicalType: nvarchar(10), logicalTypeOptions: { maxLength: 10 }, classification: restricted, description: "Surname suffix. For example, Sr. or Jr." }
+      - { name: EmailPromotion, logicalType: integer, physicalType: int, required: true, logicalTypeOptions: { minimum: 0, maximum: 2 }, description: "0 = não recebe promoções, 1 = recebe da AdventureWorks, 2 = recebe da AdventureWorks e parceiros. CHECK 0 a 2." }
+      - { name: AdditionalContactInfo, logicalType: string, physicalType: xml, classification: restricted, description: "Additional contact information about the person stored in xml format." }
+      - { name: Demographics, logicalType: string, physicalType: xml, classification: restricted, description: "Personal information such as hobbies, and income collected from online shoppers." }
+      - { name: rowguid, logicalType: string, physicalType: uniqueidentifier, required: true, unique: true, description: "ROWGUIDCOL number uniquely identifying the record." }
+      - { name: ModifiedDate, logicalType: timestamp, physicalType: datetime, required: true, description: "Date and time the record was last updated." }

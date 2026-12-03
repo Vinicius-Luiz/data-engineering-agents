@@ -1,93 +1,28 @@
 ---
 name: contract-check
-description: Verifica se um banco PostgreSQL ou SQL Server cumpre o seu contrato ODCS (examples/<banco>/contract.odcs.yaml) - schema drift (tabelas, colunas, tipos, nulidade, chaves, FKs) e regras de qualidade - e responde com o veredito de conformidade. Use quando o usuário pedir para validar, auditar ou monitorar um contrato, ou antes de promover um contrato a active.
+description: Verifica se um banco cumpre o seu contrato ODCS (examples/<banco>/results/contract.odcs.yaml), rodando o SQL gerado por tools/contract_compile.py (PostgreSQL e SQL Server locais; outras plataformas via --dialect) - schema drift (tabelas, colunas, tipos, nulidade, chaves, FKs) e regras de qualidade - e responde com o veredito de conformidade. Use quando o usuário pedir para validar, auditar ou monitorar um contrato, ou antes de promover um contrato a active.
 ---
 
 # contract-check
 
-O contrato diz o que se promete; este check mede se a promessa está sendo cumprida **agora**. Toda comparação é feita **pelo banco** (consultas via `tools/db.ps1`), não de cabeça: o agente monta as consultas a partir do YAML e só interpreta as diferenças que elas devolvem.
+O contrato diz o que se promete; este check mede se a promessa está sendo cumprida **agora**. O SQL de checagem **não é escrito pelo agente**: sai do compilador `tools/contract_compile.py`, que dá sempre o mesmo SQL para o mesmo contrato. O agente roda, interpreta e investiga.
 
-## 1. Leia o contrato
+## 1. Compile e rode
 
-Leia `examples/<banco>/contract.odcs.yaml`. Anote, por tabela (`physicalName`): colunas com `logicalType`, `required`, `logicalTypeOptions.maxLength`, `primaryKey`, `unique`, `relationships` (e se têm `origem: inferido`), e as regras de `quality` (do objeto e das propriedades).
-
-## 2. Schema drift: colunas (uma consulta por banco)
-
-Monte a lista `esperado` com **todas** as colunas do contrato: `(tabela, coluna, obrigatória, tipo lógico, maxLength ou NULL)`. A consulta devolve **só as diferenças**.
-
-**PostgreSQL**
-```sql
-WITH esperado(tabela, coluna, obrigatoria, tipo, tamanho) AS (VALUES
-    ('employees.salary', 'amount', true, 'integer', NULL::int)
-  -- , (...) uma linha por coluna do contrato
-),
-real AS (
-  SELECT c.table_schema || '.' || c.table_name AS tabela, c.column_name AS coluna, c.is_nullable = 'NO' AS obrigatoria,
-         CASE WHEN c.data_type IN ('smallint', 'integer', 'bigint') THEN 'integer'
-              WHEN c.data_type IN ('numeric', 'real', 'double precision', 'money') THEN 'number'
-              WHEN c.data_type = 'date' THEN 'date'
-              WHEN c.data_type LIKE 'timestamp%' THEN 'timestamp'
-              WHEN c.data_type LIKE 'time%' THEN 'time'
-              WHEN c.data_type = 'boolean' THEN 'boolean'
-              WHEN c.data_type = 'ARRAY' THEN 'array'
-              ELSE 'string' END AS tipo,
-         c.character_maximum_length AS tamanho
-    FROM information_schema.columns c
-   WHERE c.table_schema || '.' || c.table_name IN (SELECT DISTINCT tabela FROM esperado)
-)
-SELECT COALESCE(e.tabela, r.tabela) AS tabela, COALESCE(e.coluna, r.coluna) AS coluna,
-       CASE WHEN r.coluna IS NULL THEN 'COLUNA_REMOVIDA'
-            WHEN e.coluna IS NULL THEN 'COLUNA_NOVA'
-            WHEN e.tipo <> r.tipo THEN 'TIPO_MUDOU: ' || e.tipo || ' -> ' || r.tipo
-            WHEN e.obrigatoria AND NOT r.obrigatoria THEN 'FICOU_NULLABLE'
-            WHEN NOT e.obrigatoria AND r.obrigatoria THEN 'FICOU_NOT_NULL'
-            ELSE 'TAMANHO_MUDOU: ' || e.tamanho || ' -> ' || r.tamanho END AS mudanca
-  FROM esperado e FULL JOIN real r ON r.tabela = e.tabela AND r.coluna = e.coluna
- WHERE r.coluna IS NULL OR e.coluna IS NULL OR e.tipo <> r.tipo OR e.obrigatoria <> r.obrigatoria
-    OR (e.tamanho IS NOT NULL AND e.tamanho IS DISTINCT FROM r.tamanho)
- ORDER BY 1, 2;
+```powershell
+.\.venv\Scripts\python tools/contract_compile.py examples/<banco>/results/contract.odcs.yaml -o $env:TEMP\checks.sql
+powershell -NoProfile -File tools/db.ps1 -Engine <pg|mssql> -Database <banco> -File $env:TEMP\checks.sql -MaxRows 500
 ```
 
-**SQL Server**: a mesma ideia sobre `INFORMATION_SCHEMA.COLUMNS` (funciona em qualquer nível de compatibilidade):
-```sql
-WITH esperado(tabela, coluna, obrigatoria, tipo, tamanho) AS (
-    SELECT * FROM (VALUES
-        ('Sales.SalesOrderHeader', 'SubTotal', 1, 'number', CAST(NULL AS int))
-      -- , (...) uma linha por coluna do contrato
-    ) v(tabela, coluna, obrigatoria, tipo, tamanho)
-),
-real AS (
-  SELECT c.TABLE_SCHEMA + '.' + c.TABLE_NAME AS tabela, c.COLUMN_NAME AS coluna,
-         CASE WHEN c.IS_NULLABLE = 'NO' THEN 1 ELSE 0 END AS obrigatoria,
-         CASE WHEN c.DATA_TYPE IN ('tinyint', 'smallint', 'int', 'bigint') THEN 'integer'
-              WHEN c.DATA_TYPE IN ('decimal', 'numeric', 'money', 'smallmoney', 'float', 'real') THEN 'number'
-              WHEN c.DATA_TYPE = 'date' THEN 'date'
-              WHEN c.DATA_TYPE IN ('datetime', 'datetime2', 'smalldatetime', 'datetimeoffset') THEN 'timestamp'
-              WHEN c.DATA_TYPE = 'time' THEN 'time'
-              WHEN c.DATA_TYPE = 'bit' THEN 'boolean'
-              ELSE 'string' END AS tipo,
-         c.CHARACTER_MAXIMUM_LENGTH AS tamanho
-    FROM INFORMATION_SCHEMA.COLUMNS c
-   WHERE c.TABLE_SCHEMA + '.' + c.TABLE_NAME IN (SELECT DISTINCT tabela FROM esperado)
-)
-SELECT COALESCE(e.tabela, r.tabela) AS tabela, COALESCE(e.coluna, r.coluna) AS coluna,
-       CASE WHEN r.coluna IS NULL THEN 'COLUNA_REMOVIDA'
-            WHEN e.coluna IS NULL THEN 'COLUNA_NOVA'
-            WHEN e.tipo <> r.tipo THEN 'TIPO_MUDOU: ' + e.tipo + ' -> ' + r.tipo
-            WHEN e.obrigatoria = 1 AND r.obrigatoria = 0 THEN 'FICOU_NULLABLE'
-            WHEN e.obrigatoria = 0 AND r.obrigatoria = 1 THEN 'FICOU_NOT_NULL'
-            ELSE 'TAMANHO_MUDOU: ' + CAST(e.tamanho AS varchar(10)) + ' -> ' + ISNULL(CAST(r.tamanho AS varchar(10)), 'NULL') END AS mudanca
-  FROM esperado e FULL JOIN real r ON r.tabela = e.tabela AND r.coluna = e.coluna
- WHERE r.coluna IS NULL OR e.coluna IS NULL OR e.tipo <> r.tipo OR e.obrigatoria <> r.obrigatoria
-    OR (e.tamanho IS NOT NULL AND (r.tamanho IS NULL OR e.tamanho <> r.tamanho))
- ORDER BY 1, 2;
-```
+O dialeto sai de `servers[0].type`. Para outra plataforma (`duckdb`, `databricks`, `snowflake`, `bigquery`...), passe `--dialect` e rode o SQL lá. Volta dois resultados:
+- **schema drift**: uma linha por coluna fora do contrato (`mudanca`, `severidade`, tipo e tamanho esperado e real). Vazio = colunas conformes;
+- **qualidade**: uma linha por regra (`regra`, `severidade`, `medido`, `esperado`, `passou` 1/0).
 
-Uma tabela inteira ausente aparece como todas as colunas `COLUNA_REMOVIDA`. Resultado vazio = colunas em conformidade. Contratos grandes: grave a consulta num arquivo e use `-File`.
+Se o compilador recusar o contrato (`erro: ...`, código 2), reporte a regra e o motivo: **não** escreva o SQL à mão para contornar. Custo: regras sobre tabelas com mais de 10 milhões de linhas e sem índice podem levar minutos. Avise antes de rodar.
 
-## 3. Schema drift: chaves e relacionamentos
+## 2. Chaves e relacionamentos (fora do compilador)
 
-Rode as consultas de PK/unique e FK do `db-explore-schema` (passo 2), filtradas pelas tabelas do contrato, e compare com o contrato:
+O `information_schema` não descreve chaves do mesmo jeito em toda plataforma, então isto continua pelo catálogo. Rode as consultas de PK/unique e FK do `db-explore-schema` (passo 2), filtradas pelas tabelas do contrato, e compare:
 - **PK diferente** (colunas ou ordem) → `error`;
 - **`unique: true` sem unique no banco** → `warning`;
 - **relationship sem `origem: inferido` e sem FK no banco** → `error` (a FK foi removida);
@@ -96,29 +31,11 @@ Rode as consultas de PK/unique e FK do `db-explore-schema` (passo 2), filtradas 
 
 Faixas e `enum` vindos de CHECK: confira se a CHECK continua existindo (consulta de CHECK do `contract-generate`). Se sumiu, a garantia passou a depender só dos dados → `warning`.
 
-## 4. Regras de qualidade (uma consulta por banco)
+## 3. Investigue o que falhou
 
-Traduza cada regra para uma subconsulta que devolve um número e junte tudo num único `UNION ALL`:
+Para cada drift `error` ou regra com `passou = 0`, descubra a causa provável (ex.: amostra com `LIMIT 5`/`TOP 5` das linhas que violam a regra, data da última carga). Use o `consumidoPor` do contrato para dizer **quem é afetado**.
 
-| Regra | Subconsulta |
-|---|---|
-| `type: sql` | a própria `query`, sem `;` final |
-| `metric: rowCount` (objeto) | `SELECT COUNT(*) FROM <tabela>` |
-| `metric: nullValues` (propriedade) | `SELECT COUNT(*) FROM <tabela> WHERE <coluna> IS NULL` |
-| `metric: duplicateValues` (propriedade) | `SELECT COUNT(<coluna>) - COUNT(DISTINCT <coluna>) FROM <tabela>` |
-| `metric: invalidValues` + `validValues` | `SELECT COUNT(*) FROM <tabela> WHERE <coluna> NOT IN (<valores>)` |
-| `metric: missingValues` + `missingValues` | `SELECT COUNT(*) FROM <tabela> WHERE <coluna> IS NULL OR <coluna> IN (<valores>)` |
-| `unit: percent` | divida por `COUNT(*)` e multiplique por 100 |
-
-```sql
-SELECT 'salario_vigente_unico' AS regra, (SELECT COUNT(*) FROM (...) x) AS valor
-UNION ALL SELECT 'salary_nao_vazia', (SELECT COUNT(*) FROM employees.salary)
--- ...
-```
-
-Compare cada `valor` com o operador da regra (`mustBe`, `mustNotBe`, `mustBeGreaterThan`, `mustBeGreaterOrEqualTo`, `mustBeLessThan`, `mustBeLessOrEqualTo`, `mustBeBetween [a, b]`, `mustNotBeBetween`). Custo: regras sobre tabelas com mais de 10 milhões de linhas e sem índice podem levar minutos. Avise antes de rodar.
-
-## 5. Veredito
+## 4. Veredito
 
 Severidade de cada tipo de drift:
 
@@ -134,11 +51,11 @@ Severidade de cada tipo de drift:
 | Só `warning` (drift ou regras) | **CUMPRE COM RESSALVAS** |
 | Qualquer drift `error` (coluna removida, tipo mudou, ficou nullable, PK ou FK sumiu) ou regra `error` falhando | **NÃO CUMPRE** |
 
-`COLUNA_NOVA` é `info`: não quebra consumidores, mas o contrato está desatualizado (sugira um `contract-diff` e uma versão nova). Para cada falha, use o `consumidoPor` do contrato para dizer **quem é afetado**.
+`COLUNA_NOVA` é `info`: não quebra consumidores, mas o contrato está desatualizado (sugira um `contract-diff` e uma versão nova).
 
 ## Saída
 
-Responda **na conversa**, sem criar arquivo ao lado do contrato (ao lado dele ficam só as queries do banco e outros produtos que o usuário pediu). Só grave o relatório se o usuário pedir, e no lugar que ele indicar.
+Responda **na conversa**. Se o usuário pedir para salvar, grave em `examples/<banco>/results/check.md`.
 
 ```markdown
 # Conformidade: <banco> · <data> · contrato v<version> (<status>)

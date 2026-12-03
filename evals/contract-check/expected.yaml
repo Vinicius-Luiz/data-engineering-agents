@@ -4,7 +4,7 @@
 
 cases:
   - name: contrato_real_cumpre
-    contract: examples/db_employees/contract.odcs.yaml
+    contract: examples/db_employees/results/contract.odcs.yaml
     engine: pg
     database: db_employees
     verdict: CUMPRE

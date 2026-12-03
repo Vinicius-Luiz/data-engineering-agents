@@ -1,0 +1,443 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: pagila-locadora
+version: 0.1.0
+name: Pagila - locadora (catálogo, aluguéis e pagamentos)
+status: draft
+description:
+  purpose: >-
+    Catálogo de filmes e elenco, cópias em estoque, aluguéis e pagamentos da locadora Pagila,
+    para estatísticas de catálogo e de receita por cliente.
+  usage: >-
+    Consumido pelas queries examples/pagila/actor_filmography_stats.sql (página pública de atores),
+    customer_revenue_summary.sql (CRM, receita por cliente em 2022), film_rental_benchmark.sql
+    (relatório semanal de catálogo/reposição) e monthly_top_customers.sql (dashboard de retenção).
+  limitations: >-
+    Cobre só as 7 tabelas lidas pelos consumidores (actor, film_actor, film, inventory, rental,
+    customer, payment); store, staff, address, city, country, language e category ficam fora.
+    Nenhuma tabela ou coluna tem comentário no banco: o significado vem dos nomes e dos dados.
+    Dono, SLA e classificação ainda não definidos pelo humano.
+    PROBLEMAS CONHECIDOS NOS DADOS (2026-12-03), regras propostas que falham e por isso NÃO entraram no contrato:
+    (1) pagamento do mesmo cliente do aluguel (payment.customer_id = rental.customer_id): 5 violações, todas no
+    rental 4591 (cliente 182), que tem 6 pagamentos de 6 clientes diferentes;
+    (2) no máximo um pagamento por aluguel: 1 aluguel violando (rental 4591, 6 pagamentos; 16.049 pagamentos para 16.044 aluguéis);
+    (3) pagamento na data do aluguel ou depois (payment_date >= rental_date): 14.665 de 16.049 pagamentos (91%)
+    são anteriores ao aluguel, até 211 dias antes; pagamentos vão de 2022-01-23 a 2022-07-27 e aluguéis de
+    2022-02-14 a 2022-08-23, então payment_date não serve como data do aluguel;
+    (4) customer.active coerente com customer.activebool: 15 clientes com activebool = true e active = 0;
+    (5) uma cópia (inventory_id) não é alugada de novo enquanto não devolvida: 438 pares de aluguéis sobrepostos,
+    todos envolvendo um aluguel sem return_date.
+    Pergunta ao humano para cada um: o problema é o dado ou a regra?
+servers:
+  - server: local-pg-public
+    type: postgresql
+    environment: dev
+    host: localhost
+    port: 5432
+    database: pagila
+    schema: public
+schema:
+  - name: actor
+    physicalName: public.actor
+    physicalType: table
+    description: >-
+      Atores do catálogo, um por linha. Observado em 2026-12-03: 200 atores; 1 nome repetido
+      (dois atores SUSAN DAVIS), então o nome não identifica o ator: use actor_id.
+    customProperties:
+      - property: consumidoPor
+        value: [actor_filmography_stats.sql]
+    properties:
+      - name: actor_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: first_name
+        physicalType: text
+        logicalType: string
+        required: true
+        classification: restricted
+      - name: last_name
+        physicalType: text
+        logicalType: string
+        required: true
+        classification: restricted
+      - name: last_update
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+        required: true
+
+  - name: film_actor
+    physicalName: public.film_actor
+    physicalType: table
+    description: >-
+      Elenco: uma linha por par (ator, filme). Observado em 2026-12-03: 5.462 linhas; 3 filmes não têm nenhum ator.
+    customProperties:
+      - property: consumidoPor
+        value: [actor_filmography_stats.sql]
+    properties:
+      - name: actor_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        relationships:
+          - to: actor.actor_id
+      - name: film_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 2
+        relationships:
+          - to: film.film_id
+      - name: last_update
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+        required: true
+
+  - name: film
+    physicalName: public.film
+    physicalType: table
+    description: >-
+      Catálogo de filmes, um por linha. FKs para fora do contrato: language_id e original_language_id -> language.language_id.
+      Observado em 2026-12-03: 1.000 filmes; 42 sem nenhuma cópia em inventory (somem em joins internos com inventory/rental).
+    customProperties:
+      - property: consumidoPor
+        value: [actor_filmography_stats.sql, film_rental_benchmark.sql]
+    quality:
+      - id: film_volume
+        name: Catálogo não vazio
+        description: "Observado em 2026-12-03: 1.000 linhas."
+        type: library
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - name: film_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: title
+        physicalType: text
+        logicalType: string
+        required: true
+        quality:
+          - id: film_title_unico
+            name: Título não se repete
+            description: >-
+              Sem unique no banco; film_rental_benchmark.sql agrupa por title. Observado em 2026-12-03: 0 títulos repetidos em 1.000 filmes.
+            type: library
+            metric: duplicateValues
+            mustBe: 0
+            dimension: uniqueness
+            severity: warning
+      - name: description
+        physicalType: text
+        logicalType: string
+      - name: release_year
+        physicalType: year
+        logicalType: integer
+        logicalTypeOptions:
+          minimum: 1901
+          maximum: 2155
+        description: Domínio year (integer) com CHECK VALUE BETWEEN 1901 AND 2155.
+      - name: language_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+      - name: original_language_id
+        physicalType: integer
+        logicalType: integer
+        description: "Observado em 2026-12-03: NULL nos 1.000 filmes."
+      - name: rental_duration
+        physicalType: smallint
+        logicalType: integer
+        required: true
+      - name: rental_rate
+        physicalType: "numeric(4,2)"
+        logicalType: number
+        required: true
+      - name: length
+        physicalType: smallint
+        logicalType: integer
+      - name: replacement_cost
+        physicalType: "numeric(5,2)"
+        logicalType: number
+        required: true
+      - name: rating
+        physicalType: mpaa_rating
+        logicalType: string
+        enum:
+          - value: G
+          - value: PG
+          - value: PG-13
+          - value: R
+          - value: NC-17
+      - name: last_update
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+        required: true
+      - name: special_features
+        physicalType: "text[]"
+        logicalType: array
+        items:
+          logicalType: string
+          physicalType: text
+      - name: fulltext
+        physicalType: tsvector
+        logicalType: string
+        required: true
+
+  - name: inventory
+    physicalName: public.inventory
+    physicalType: table
+    description: >-
+      Cópias físicas de filmes, uma por linha, em cada loja. FK para fora do contrato: store_id -> store.store_id.
+      Observado em 2026-12-03: 4.581 cópias.
+    customProperties:
+      - property: consumidoPor
+        value: [actor_filmography_stats.sql, film_rental_benchmark.sql]
+    properties:
+      - name: inventory_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: film_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        relationships:
+          - to: film.film_id
+      - name: store_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+      - name: last_update
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+        required: true
+
+  - name: rental
+    physicalName: public.rental
+    physicalType: table
+    description: >-
+      Aluguéis, um por linha (uma cópia, um cliente). Índice único em (rental_date, inventory_id, customer_id).
+      FK para fora do contrato: staff_id -> staff.staff_id. Observado em 2026-12-03: 16.044 aluguéis, todos em 2022
+      (2022-02-14 a 2022-08-23; nenhum em março e abril); 183 ainda sem devolução (return_date NULL).
+    customProperties:
+      - property: consumidoPor
+        value: [actor_filmography_stats.sql, customer_revenue_summary.sql, film_rental_benchmark.sql, monthly_top_customers.sql]
+    quality:
+      - id: rental_volume
+        name: Aluguéis não vazio
+        description: "Observado em 2026-12-03: 16.044 linhas."
+        type: library
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+      - id: rental_devolucao_apos_retirada
+        name: Devolução não é anterior ao aluguel
+        description: "Observado em 2026-12-03: 0 violações em 16.044 linhas."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM public.rental WHERE return_date < rental_date
+        mustBe: 0
+        dimension: consistency
+        severity: error
+      - id: rental_com_pagamento
+        name: Todo aluguel tem pagamento
+        description: >-
+          Consumidores de receita fazem JOIN interno com payment; aluguel sem pagamento some da contagem.
+          Observado em 2026-12-03: 0 aluguéis sem pagamento em 16.044.
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM public.rental r
+           WHERE NOT EXISTS (SELECT 1 FROM public.payment p WHERE p.rental_id = r.rental_id)
+        mustBe: 0
+        dimension: completeness
+        severity: warning
+    properties:
+      - name: rental_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: rental_date
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+        required: true
+      - name: inventory_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        relationships:
+          - to: inventory.inventory_id
+      - name: customer_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        relationships:
+          - to: customer.customer_id
+      - name: return_date
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+        description: NULL enquanto a cópia não foi devolvida.
+      - name: staff_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+      - name: last_update
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+        required: true
+
+  - name: customer
+    physicalName: public.customer
+    physicalType: table
+    description: >-
+      Clientes, um por linha. FKs para fora do contrato: store_id -> store.store_id, address_id -> address.address_id.
+      Há dois indicadores de ativo (activebool boolean e active integer) que divergem em 15 clientes (ver limitations).
+      Observado em 2026-12-03: 599 clientes, nenhum nome completo repetido.
+    customProperties:
+      - property: consumidoPor
+        value: [customer_revenue_summary.sql, monthly_top_customers.sql]
+    quality:
+      - id: customer_volume
+        name: Clientes não vazio
+        description: "Observado em 2026-12-03: 599 linhas."
+        type: library
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - name: customer_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: store_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+      - name: first_name
+        physicalType: text
+        logicalType: string
+        required: true
+        classification: restricted
+      - name: last_name
+        physicalType: text
+        logicalType: string
+        required: true
+        classification: restricted
+      - name: email
+        physicalType: text
+        logicalType: string
+        classification: restricted
+      - name: address_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+      - name: activebool
+        physicalType: boolean
+        logicalType: boolean
+        required: true
+      - name: create_date
+        physicalType: date
+        logicalType: date
+        required: true
+      - name: last_update
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+      - name: active
+        physicalType: integer
+        logicalType: integer
+        description: "Observado em 2026-12-03: valores 0 e 1, nunca NULL."
+
+  - name: payment
+    physicalName: public.payment
+    physicalType: table
+    description: >-
+      Pagamentos, um por linha, particionada por RANGE (payment_date) em 7 partições mensais (jan a jul/2022, sem
+      partição DEFAULT). As FKs (rental_id, customer_id, staff_id) estão declaradas só nas partições. FK para fora do
+      contrato: staff_id -> staff.staff_id. payment_date NÃO acompanha a data do aluguel (ver limitations).
+      Observado em 2026-12-03: 16.049 pagamentos de 2022-01-23 a 2022-07-27; 24 com amount = 0,00.
+    customProperties:
+      - property: consumidoPor
+        value: [customer_revenue_summary.sql, monthly_top_customers.sql]
+    quality:
+      - id: payment_volume
+        name: Pagamentos não vazio
+        description: "Observado em 2026-12-03: 16.049 linhas."
+        type: library
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - name: payment_date
+        physicalType: timestamp with time zone
+        logicalType: timestamp
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        partitioned: true
+        partitionKeyPosition: 1
+      - name: payment_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 2
+        quality:
+          - id: payment_id_unico
+            name: payment_id único sozinho
+            description: >-
+              A PK é (payment_date, payment_id); o banco não impede payment_id repetido em datas diferentes.
+              Observado em 2026-12-03: 0 repetidos em 16.049.
+            type: library
+            metric: duplicateValues
+            mustBe: 0
+            dimension: uniqueness
+            severity: error
+      - name: customer_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        relationships:
+          - to: customer.customer_id
+      - name: staff_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+      - name: rental_id
+        physicalType: integer
+        logicalType: integer
+        required: true
+        relationships:
+          - to: rental.rental_id
+      - name: amount
+        physicalType: "numeric(5,2)"
+        logicalType: number
+        required: true
+        quality:
+          - id: payment_amount_nao_negativo
+            name: Valor pago não negativo
+            description: "Observado em 2026-12-03: 0 negativos em 16.049 (24 iguais a 0,00)."
+            type: sql
+            query: |
+              SELECT COUNT(*) FROM public.payment WHERE amount < 0
+            mustBe: 0
+            dimension: accuracy
+            severity: error

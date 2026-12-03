@@ -11,7 +11,7 @@ Monta o contrato de um conjunto de tabelas. O banco responde **como o dado é**;
 
 Contrato é para dado **consumido por alguém**. Em ordem de preferência:
 1. as tabelas que o usuário listar;
-2. as tabelas lidas pelas queries que o projeto conhece (`examples/<banco>/`, pastas de SQL do usuário). Isso também dá a lista de **consumidores**;
+2. as tabelas lidas pelas queries que o projeto conhece (`examples/<banco>/*.sql`, pastas de SQL do usuário). Isso também dá a lista de **consumidores**;
 3. tabelas de fato e dimensões centrais (`db-explore-schema`).
 
 Fora do escopo: staging, logs, tabelas de teste, backups. Um contrato por banco (ou domínio), com uma entrada em `schema` por tabela.
@@ -117,7 +117,7 @@ Não invente. Deixe fora do YAML (no ODCS, campo não preenchido é campo ausent
 
 ## 4. Escrever e validar
 
-Arquivo: `examples/<banco>/contract.odcs.yaml`. Esqueleto:
+Arquivo: `examples/<banco>/results/contract.odcs.yaml`. Esqueleto:
 
 ```yaml
 apiVersion: v3.2.0
@@ -153,14 +153,14 @@ schema:
 Valide **sempre** contra o schema oficial guardado no projeto:
 
 ```powershell
-.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json examples/<banco>/contract.odcs.yaml
+.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json examples/<banco>/results/contract.odcs.yaml
 ```
 
 Erro de validação: corrija o YAML. Não entregue contrato inválido.
 
 ## Saída
 
-Só um arquivo, no padrão ODCS: `examples/<banco>/contract.odcs.yaml` (validado, `status: draft`). Não crie relatórios ao lado dele.
+Só um arquivo, no padrão ODCS: `examples/<banco>/results/contract.odcs.yaml` (validado, `status: draft`). Não crie relatórios ao lado dele.
 
 Ao usuário, responda na conversa:
 - **escopo:** N tabelas · M colunas · R regras · K relacionamentos · validação ODCS v3.2.0 OK;

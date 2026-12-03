@@ -1,0 +1,181 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: stackoverflow2010-engajamento
+version: 0.1.0
+name: StackOverflow2010 - usuários, posts e comentários
+status: draft
+description:
+  purpose: >-
+    Usuários, posts (perguntas e respostas) e comentários do dump público do Stack Overflow
+    de 2008-08 a 2010-12, base dos rankings de engajamento de usuários.
+  usage: >-
+    Consumidores conhecidos: examples/StackOverflow2010/top_users_2009.sql e
+    examples/StackOverflow2010/top_users_2009_fixed.sql (ranking dos 20 usuários com maior
+    pontuação de posts em 2009, com comentários recebidos). Ambos leem dbo.Users, dbo.Posts e dbo.Comments.
+  limitations: >-
+    O banco não declara nenhuma FK (sys.foreign_keys vazio), nenhuma CHECK e nenhum índice além das PKs
+    clusterizadas em Id: todos os relacionamentos deste contrato são inferidos pelo nome e não são
+    garantidos pelo banco. Fora do contrato: Votes, Badges, PostLinks, PostTypes, VoteTypes, LinkTypes e
+    test_watermark (nenhum consumidor conhecido). Dados estáticos: CreationDate de Posts e Comments vai de
+    2008-08 a 2010-12-31 (estatísticas, 2026-12-03). Custo: Posts tem 6,7 GB e 3,73 mi linhas e Comments
+    1,3 GB e 3,88 mi linhas, sem índice nas colunas de join; por isso as regras de órfãos e de nulos dessas
+    tabelas NÃO foram testadas nos dados (não houve como pedir autorização para varrer) e ficaram fora do
+    quality. Volume de Posts e Comments é medido pelo catálogo (sys.partitions), não por COUNT(*).
+    PROBLEMAS CONHECIDOS NOS DADOS (2026-12-03, pelo histograma de estatística, amostra de 1,8%, NÃO
+    confirmado nos dados): cerca de 101,9 mil posts têm OwnerUserId = 0 e não existe usuário com Id 0
+    (Users.Id mínimo é -1, o usuário Community); eles seriam órfãos da relação Posts.OwnerUserId -> Users.Id.
+    Pergunta ao humano: 0 significa "dono apagado/anônimo" (então a regra de órfãos deve excluir o 0) ou é
+    dado inválido? No mesmo histograma, nenhum OwnerUserId NULL. Users.DisplayName não é único: 19.355
+    nomes repetidos (109.213 usuários); 8.535 pares (DisplayName, Reputation) repetidos cobrem 35.109
+    usuários (observado nos dados em 2026-12-03); agrupar por nome mistura pessoas diferentes.
+servers:
+  - server: local-sqlserver-dbo
+    type: sqlserver
+    environment: dev
+    host: localhost
+    port: 1433
+    database: StackOverflow2010
+    schema: dbo
+schema:
+  - name: Users
+    physicalName: dbo.Users
+    physicalType: table
+    description: >-
+      Um registro por usuário (PK Id), 299.398 linhas. Id = -1 é o usuário de sistema "Community"
+      (dono de posts de comunidade). DisplayName não é único (ver limitations).
+    customProperties:
+      - property: consumidoPor
+        value: [examples/StackOverflow2010/top_users_2009.sql, examples/StackOverflow2010/top_users_2009_fixed.sql]
+    quality:
+      - id: users_volume
+        name: Users não está vazia
+        description: "Observado em 2026-12-03: 299.398 linhas."
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+      - id: users_ultimo_acesso_apos_criacao
+        name: LastAccessDate não é anterior a CreationDate
+        description: "Observado em 2026-12-03: 0 violações em 299.398 linhas."
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM dbo.Users WHERE LastAccessDate < CreationDate
+        mustBe: 0
+        dimension: consistency
+        severity: warning
+    properties:
+      - { name: Id, physicalType: int, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - { name: AboutMe, physicalType: "nvarchar(max)", logicalType: string, classification: restricted }
+      - { name: Age, physicalType: int, logicalType: integer, classification: restricted }
+      - { name: CreationDate, physicalType: datetime, logicalType: timestamp, required: true }
+      - { name: DisplayName, physicalType: "nvarchar(40)", logicalType: string, logicalTypeOptions: { maxLength: 40 }, required: true, classification: restricted, description: "Nome exibido. Não é único: 19.355 nomes repetidos em 2026-12-03." }
+      - { name: DownVotes, physicalType: int, logicalType: integer, required: true }
+      - { name: EmailHash, physicalType: "nvarchar(40)", logicalType: string, logicalTypeOptions: { maxLength: 40 }, classification: restricted }
+      - { name: LastAccessDate, physicalType: datetime, logicalType: timestamp, required: true }
+      - { name: Location, physicalType: "nvarchar(100)", logicalType: string, logicalTypeOptions: { maxLength: 100 }, classification: restricted }
+      - { name: Reputation, physicalType: int, logicalType: integer, required: true }
+      - { name: UpVotes, physicalType: int, logicalType: integer, required: true }
+      - { name: Views, physicalType: int, logicalType: integer, required: true }
+      - { name: WebsiteUrl, physicalType: "nvarchar(200)", logicalType: string, logicalTypeOptions: { maxLength: 200 }, classification: restricted }
+      - { name: AccountId, physicalType: int, logicalType: integer }
+  - name: Posts
+    physicalName: dbo.Posts
+    physicalType: table
+    description: >-
+      Um registro por post (PK Id), 3,73 mi linhas, 6,7 GB. Perguntas e respostas na mesma tabela,
+      distinguidas por PostTypeId (estatística de 2026-12-03: valores 1, 2, 4 e 5; ~1,09 mi com 1 e ~2,64 mi
+      com 2). Sem índice além da PK: filtro por CreationDate ou OwnerUserId varre a tabela inteira.
+    customProperties:
+      - property: consumidoPor
+        value: [examples/StackOverflow2010/top_users_2009.sql, examples/StackOverflow2010/top_users_2009_fixed.sql]
+    quality:
+      - id: posts_volume
+        name: Posts não está vazia (contagem pelo catálogo)
+        description: "Observado em 2026-12-03: 3.729.195 linhas. Medido em sys.partitions para não varrer 6,7 GB."
+        type: sql
+        query: |
+          SELECT SUM(p.rows) FROM sys.partitions AS p WHERE p.object_id = OBJECT_ID('dbo.Posts') AND p.index_id IN (0, 1)
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - { name: Id, physicalType: int, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - name: AcceptedAnswerId
+        physicalType: int
+        logicalType: integer
+        relationships:
+          - to: Posts.Id
+            customProperties: [{ property: origem, value: inferido }]
+      - { name: AnswerCount, physicalType: int, logicalType: integer }
+      - { name: Body, physicalType: "nvarchar(max)", logicalType: string, required: true }
+      - { name: ClosedDate, physicalType: datetime, logicalType: timestamp }
+      - { name: CommentCount, physicalType: int, logicalType: integer }
+      - { name: CommunityOwnedDate, physicalType: datetime, logicalType: timestamp }
+      - { name: CreationDate, physicalType: datetime, logicalType: timestamp, required: true }
+      - { name: FavoriteCount, physicalType: int, logicalType: integer }
+      - { name: LastActivityDate, physicalType: datetime, logicalType: timestamp, required: true }
+      - { name: LastEditDate, physicalType: datetime, logicalType: timestamp }
+      - { name: LastEditorDisplayName, physicalType: "nvarchar(40)", logicalType: string, logicalTypeOptions: { maxLength: 40 } }
+      - name: LastEditorUserId
+        physicalType: int
+        logicalType: integer
+        relationships:
+          - to: Users.Id
+            customProperties: [{ property: origem, value: inferido }]
+      - name: OwnerUserId
+        physicalType: int
+        logicalType: integer
+        description: >-
+          Dono do post. Nullable no banco. Estatística de 2026-12-03 (não confirmada nos dados): ~101,9 mil
+          posts com 0, valor que não existe em Users.Id; nenhum NULL na amostra.
+        relationships:
+          - to: Users.Id
+            customProperties: [{ property: origem, value: inferido }]
+      - name: ParentId
+        physicalType: int
+        logicalType: integer
+        relationships:
+          - to: Posts.Id
+            customProperties: [{ property: origem, value: inferido }]
+      - { name: PostTypeId, physicalType: int, logicalType: integer, required: true }
+      - { name: Score, physicalType: int, logicalType: integer, required: true }
+      - { name: Tags, physicalType: "nvarchar(150)", logicalType: string, logicalTypeOptions: { maxLength: 150 } }
+      - { name: Title, physicalType: "nvarchar(250)", logicalType: string, logicalTypeOptions: { maxLength: 250 } }
+      - { name: ViewCount, physicalType: int, logicalType: integer, required: true }
+  - name: Comments
+    physicalName: dbo.Comments
+    physicalType: table
+    description: >-
+      Um registro por comentário (PK Id), 3,88 mi linhas, 1,3 GB. Um post tem 0..N comentários: juntar
+      Comments a Posts multiplica as linhas do post. Sem índice em PostId.
+    customProperties:
+      - property: consumidoPor
+        value: [examples/StackOverflow2010/top_users_2009.sql, examples/StackOverflow2010/top_users_2009_fixed.sql]
+    quality:
+      - id: comments_volume
+        name: Comments não está vazia (contagem pelo catálogo)
+        description: "Observado em 2026-12-03: 3.875.183 linhas. Medido em sys.partitions para não varrer 1,3 GB."
+        type: sql
+        query: |
+          SELECT SUM(p.rows) FROM sys.partitions AS p WHERE p.object_id = OBJECT_ID('dbo.Comments') AND p.index_id IN (0, 1)
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+    properties:
+      - { name: Id, physicalType: int, logicalType: integer, required: true, primaryKey: true, primaryKeyPosition: 1 }
+      - { name: CreationDate, physicalType: datetime, logicalType: timestamp, required: true }
+      - name: PostId
+        physicalType: int
+        logicalType: integer
+        required: true
+        relationships:
+          - to: Posts.Id
+            customProperties: [{ property: origem, value: inferido }]
+      - { name: Score, physicalType: int, logicalType: integer }
+      - { name: Text, physicalType: "nvarchar(700)", logicalType: string, logicalTypeOptions: { maxLength: 700 }, required: true }
+      - name: UserId
+        physicalType: int
+        logicalType: integer
+        relationships:
+          - to: Users.Id
+            customProperties: [{ property: origem, value: inferido }]

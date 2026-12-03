@@ -11,7 +11,7 @@ Um contrato é uma promessa para quem **lê** o dado. Este diff responde: **esta
 
 | Situação | Antiga | Nova |
 |---|---|---|
-| Contrato editado e não commitado | `git show HEAD:examples/<banco>/contract.odcs.yaml` | o arquivo atual |
+| Contrato editado e não commitado | `git show HEAD:examples/<banco>/results/contract.odcs.yaml` | o arquivo atual |
 | Proposta de mudança | o contrato atual | o arquivo proposto |
 | Banco mudou (detectado pelo `contract-check`) | o contrato atual | o rascunho gerado pelo `contract-generate` hoje |
 
