@@ -1,21 +1,20 @@
 # Arquitetura: por que skills em Markdown
 
-## Duas formas de construir um agente
+## O agente é o LLM da sessão
 
-| | v1 (Python + API) | v2 (skills + LLM da sessão), **atual** |
-|---|---|---|
-| Quem é o agente | Um programa Python que chama um LLM pela API | O LLM da ferramenta que você já usa (Claude Code, Codex, Cursor...) |
-| Onde mora o comportamento | `prompt.md` + loop, provedores e parsing em Python | `SKILL.md`: passos, regras e formato de saída em texto |
-| Ferramentas | Funções Python registradas no loop | O terminal: `psql`, `sqlcmd`, `python tools/...` |
-| Chave de API | Obrigatória (DeepSeek/Anthropic) | Nenhuma: usa a assinatura da ferramenta de IA |
-| Arquivos para funcionar | ~25 `.py` (core, agente, CLI, testes) | 1 `.py` + 1 `.ps1` + skills `.md` |
-| Testes | pytest com provedor falso | pytest só nas regras + evals das skills |
+Não existe um programa que chama um LLM. O agente é a própria ferramenta de IA que você já usa (Claude Code, Codex, Cursor...), seguindo instruções escritas em Markdown.
 
-A v1 ensinou como um agente funciona por dentro (loop, ferramentas, saída estruturada). Ela está no histórico do git (commit `aae69c3`). A v2 aproveita que as ferramentas de IA modernas **já são** esse loop: elas leem instruções, chamam o terminal, avaliam o resultado e repetem. Escrever o loop de novo em Python seria duplicar o que a ferramenta já faz.
+| | Como funciona |
+|---|---|
+| Quem é o agente | O LLM da ferramenta de IA da sessão |
+| Onde mora o comportamento | `SKILL.md`: passos, regras e formato de saída em texto |
+| Ferramentas | O terminal: `tools/db.ps1`, `python tools/...`, `check-jsonschema` |
+| Chave de API | Nenhuma: usa a assinatura da ferramenta de IA |
+| Testes | pytest no que é código + evals das skills |
 
-### Então o `--no-llm` deixou de existir?
+As ferramentas de IA modernas **já são** o loop de um agente: leem instruções, chamam o terminal, avaliam o resultado e repetem. Escrever esse loop em Python seria duplicar o que a ferramenta já faz.
 
-O que era `--no-llm` virou o comportamento padrão de `tools/sql_rules.py`: só regras, sem LLM. Quem faz o julgamento é o LLM da sessão, seguindo a skill `sql-review`. Uma chave de API externa só seria necessária num ambiente **sem** sessão de IA (CI, cron). Mesmo nesse caso, o caminho natural é rodar a própria ferramenta de IA em modo headless, e não reescrever o agente (veja "CI" abaixo).
+Num ambiente **sem** sessão de IA (CI, cron), roda-se a mesma ferramenta em modo headless, com uma chave de API nos secrets (veja "CI" abaixo). As skills não mudam.
 
 ## O que é Python e por quê
 

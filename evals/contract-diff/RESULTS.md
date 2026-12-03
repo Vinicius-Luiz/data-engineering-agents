@@ -2,6 +2,16 @@
 
 Histórico de execuções sobre esta pasta. Entradas novas no topo.
 
+## Eval: contract-diff · 2026-12-03 · modelo: Claude Opus 5.5 (claude-opus-5-5) · agente sem contexto
+
+| caso | esperado | encontrado | falsos+ | extras | ok |
+|---|---|---|---|---|---|
+| `proposta_db_employees` | QUEBRA · deveria ser 0.2.0 · 7 itens · 5 consumidores | QUEBRA · deveria ser 0.2.0 · 7/7 com a classe certa · 5/5 consumidores | 0 | 0 | ✅ |
+
+**Recall:** 7/7 · **Falsos positivos:** 0 · **Extras:** 0
+**Falhas:** nenhuma. Execução cega: relatório gravado antes de abrir `expected.yaml`/`RESULTS.md`.
+Ressalva: o fixture marca cada mudança com `# MUDANCA n` (e diz "patch (errado)"), o que entrega a detecção ao agente; só a classificação e o impacto são de fato testados.
+
 ## 2026-12-02 · versão inicial da skill
 
 | caso | veredito esperado | obtido | itens esperados | encontrados | versão |

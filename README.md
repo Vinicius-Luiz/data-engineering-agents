@@ -113,7 +113,6 @@ Mudou uma skill? Peça à IA "use a skill eval-skills em <skill>" antes e depois
 
 ## Em aberto
 
-- [ ] Rodar os evals numa sessão nova (quem escreveu as skills conhecia os gabaritos): `sql-review`, `contract-check`, `contract-diff`
 - [ ] Preencher dono e SLA dos contratos, decidir os problemas conhecidos (`limitations`) e promover os primeiros para `active`
 - [ ] Revisão automática em PRs via Claude Code em modo headless ([docs/arquitetura.md](docs/arquitetura.md))
 - [ ] Open source ou uso interno/portfólio? Divisão dos próximos agentes com o Aron
