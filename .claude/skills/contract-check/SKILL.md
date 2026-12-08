@@ -31,9 +31,9 @@ O `information_schema` não descreve chaves do mesmo jeito em toda plataforma, e
 
 Faixas e `enum` vindos de CHECK: confira se a CHECK continua existindo (consulta de CHECK do `contract-generate`). Se sumiu, a garantia passou a depender só dos dados → `warning`.
 
-## 3. Investigue o que falhou
+## 3. Diga quem é afetado
 
-Para cada drift `error` ou regra com `passou = 0`, descubra a causa provável (ex.: amostra com `LIMIT 5`/`TOP 5` das linhas que violam a regra, data da última carga). Use o `consumidoPor` do contrato para dizer **quem é afetado**.
+Para cada drift `error` ou regra com `passou = 0`, use o `consumidoPor` do contrato para dizer **quem é afetado**. A investigação da causa (desde quando, por quê, o que fazer) é da skill `contract-triage`: sugira rodá-la quando houver falha.
 
 ## 4. Veredito
 

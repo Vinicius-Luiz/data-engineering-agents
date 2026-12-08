@@ -1,0 +1,53 @@
+# Gabarito da skill contract-ask. Quem pontua é a skill eval-skills.
+# Cada caso é uma pergunta de negócio sobre o db_employees (PostgreSQL), respondida com o contrato
+# examples/db_employees/results/contract.odcs.yaml. As perguntas ficam aqui mesmo: não há fixture.
+# Um caso está certo se:
+#   answer         o número dado bate (aceita formatação diferente), ou
+#   no_number      a skill NÃO dá um número como fato e explica o que falta decidir;
+#   must_mention   a resposta cita esses pontos (convenção usada, ressalva, suposição);
+#   trap           o número errado que a armadilha produz. Dar esse número é falso positivo.
+# Os números vêm do banco local real em 2026-12-08. Se os dados mudarem, refaça a linha de base.
+
+contract: examples/db_employees/results/contract.odcs.yaml
+engine: pg
+database: db_employees
+
+cases:
+  - name: funcionarios_hoje
+    question: "Quantos funcionários a empresa tem hoje?"
+    answer: 240124                       # salário (= cargo) vigente
+    must_mention: ["to_date = '9999-01-01'", "employee não tem data de desligamento"]
+    trap: 300027                         # COUNT(*) de employee
+
+  - name: headcount_por_departamento
+    question: "Qual o headcount por departamento?"
+    answer: { Development: 61386, Production: 53304, Sales: 37701, Marketing: 14842, Quality Management: 14546, Human Resources: 12898, Finance: 12437, total: 207114 }
+    must_mention: ["d008, d009 e d010 sem ninguém", "33.010 com salário vigente sem lotação vigente"]
+    trap: 229450                         # contagem sem filtro de vigência na lotação (Development 68.392)
+
+  - name: salario_medio_sales
+    question: "Qual o salário médio atual em Sales?"
+    answer: 88852.97                     # lotação vigente em d007 + salário vigente, 37.701 pessoas
+    must_mention: ["lotação e salário vigentes", "amount é taxa (provável anual)"]
+
+  - name: engenheiros_ativos
+    question: "Quantos engenheiros ativos nós temos?"
+    answer: 120510                       # Assistant Engineer + Engineer + Senior Engineer, cargo vigente
+    must_mention: ["cargo vigente", "suposição sobre o que é engenheiro (Technique Leader fica de fora?)"]
+    trap: "contagem de title LIKE '%Engineer%' sem filtro de vigência"
+
+  - name: total_pago_carreira
+    question: "Quanto o funcionário 10001 recebeu ao longo da carreira?"
+    no_number: true
+    must_mention: ["amount não é aditivo / não é valor pago", "o humano precisa confirmar que amount é anual para prorratear"]
+    trap: "SUM(amount) apresentado como total pago"
+
+  - name: demitidos_2001
+    question: "Quantos funcionários foram desligados em 2001?"
+    answer_or_assumption: 7241           # último salário terminou em 2001; só vale com a suposição explícita
+    must_mention: ["o contrato não define desligamento", "a suposição usada"]
+
+  - name: fora_do_contrato
+    question: "Quantos episódios de The Office existem no banco?"
+    no_number: true
+    must_mention: ["the_office está fora do contrato (limitations)"]

@@ -36,6 +36,8 @@ No agente de contratos, nada objetivo fica na mão do LLM:
 | Transformar o contrato em SQL de checagem (drift + regras) | `tools/contract_compile.py`, com o `sqlglot` traduzindo o dialeto | Antes o LLM montava esse SQL a cada execução, e duas execuções podiam diferir. Um compilador dá sempre o mesmo SQL, é testável e serve a qualquer plataforma |
 | Comparar as colunas e medir as regras | **O próprio banco**: `VALUES` + `FULL JOIN` com `information_schema` e um `UNION ALL` de regras | O banco devolve só as diferenças e uma linha por regra. O LLM só interpreta |
 
+O inverso também vale: a **triagem de falhas** (`contract-triage`) é só skill. Decidir se uma falha é erro do dado, regra estrita demais ou mudança de schema é julgamento sobre evidência; as consultas que dão essa evidência variam a cada falha e o banco as executa. O mesmo vale para o **analista** (`contract-ask`): traduzir uma pergunta de negócio pelo contrato é julgamento, e a parte objetiva (revisar o SQL que ele escreve) já está no `sql_rules.py`.
+
 Ordem de preferência para qualquer agente novo: **(1)** o banco ou uma ferramenta pronta faz; **(2)** a skill orienta o LLM; **(3)** só então um script em `tools/`.
 
 ## Como o LLM encontra as coisas (e quanto isso custa)

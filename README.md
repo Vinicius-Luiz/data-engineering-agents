@@ -2,14 +2,15 @@
 
 Agentes de IA para o dia a dia de engenharia de dados, escritos como **instruções em Markdown** (skills). Quem executa é a ferramenta de IA que você já usa (Claude Code, Codex, Cursor...). Ela lê as instruções, consulta os seus bancos **só para leitura** e devolve um relatório. Não precisa de chave de API nem de código de agente.
 
-Hoje são dois agentes, que se complementam:
+Hoje são três agentes, que se complementam:
 
 | Agente | Responde | Exemplo do que ele pega |
 |---|---|---|
 | **SQL Reviewer** | "Esta **query** está certa?" | Um join que multiplicava a receita por 2,46; uma "receita" que incluía imposto e frete; duas queries que nem rodavam |
 | **Contratos de dados** (padrão [ODCS](https://bitol-io.github.io/open-data-contract-standard/latest/)) | "Este **dado** cumpre o que promete?" | 100.645 posts com autor inexistente; pagamentos registrados 211 dias antes do aluguel; uma mudança de schema que quebraria 5 relatórios |
+| **Analista** | "O que os **dados** dizem?" | "Quantos funcionários temos hoje?" respondido com 240.124, e não com os 300.027 de um `COUNT(*)`, porque o contrato define o que é "hoje" |
 
-O SQL Reviewer lê os contratos para entender o **significado** dos dados. Um contrato que diz "`amount` é o salário anual vigente, não o valor pago" transforma um `SUM(amount)` suspeito num erro claro.
+O SQL Reviewer e o Analista leem os contratos para entender o **significado** dos dados. Um contrato que diz "`amount` é o salário anual vigente, não o valor pago" transforma um `SUM(amount)` suspeito num erro claro.
 
 ## Começo rápido
 
@@ -30,6 +31,11 @@ Abra a pasta no Claude Code (ou outra ferramenta de IA com terminal) e peça em 
 - "Gere o contrato do banco northwind"
 - "O db_employees cumpre o contrato?"
 - "Mudei o contrato do db_employees. Isso quebra alguém?"
+- "O check falhou: por quê, desde quando e quem é afetado?"
+
+**Analista**
+- "Quantos funcionários o db_employees tem hoje?"
+- "Qual o salário médio atual em Sales?"
 
 A IA escolhe sozinha quais skills usar, consultando o [ROUTE.md](ROUTE.md).
 
@@ -40,7 +46,7 @@ A IA escolhe sozinha quais skills usar, consultando o [ROUTE.md](ROUTE.md).
 | O quê | Onde |
 |---|---|
 | Queries de exemplo de cada banco (a entrada) | `examples/<banco>/*.sql` |
-| O que os agentes produziram para o banco | `examples/<banco>/results/`: `contract.odcs.yaml` (contrato ODCS), `check.md` (o banco cumpre o contrato?) e `review.md` (revisão das queries) |
+| O que os agentes produziram para o banco | `examples/<banco>/results/`: `contract.odcs.yaml` (contrato ODCS), `check.md` (o banco cumpre o contrato?), `triage.md` (por que algo falhou e o que fazer), `review.md` (revisão das queries) e `answers.md` (perguntas respondidas pelo analista) |
 
 ## Como os contratos funcionam
 
@@ -53,6 +59,11 @@ banco → rascunho ODCS      banco × contrato               contrato antigo × 
   contract.odcs.yaml +       veredito: CUMPRE /             veredito: QUEBRA /
   o que você decide (dono,   CUMPRE COM RESSALVAS /         COMPATÍVEL, com a versão
   SLA, PII, dados ruins)     NÃO CUMPRE                     certa e os arquivos afetados
+                                   │
+                                   ▼ falhou?
+                             contract-triage
+                             desde quando, por quê (dado, regra ou schema),
+                             quem é afetado e o que o humano decide
 ```
 
 O contrato fica em `examples/<banco>/results/contract.odcs.yaml`, no padrão ODCS. Vereditos vêm na conversa, ou em `results/check.md` quando você pede para salvar. Um exemplo do diff detectando uma mudança que quebra 5 queries está em [evals/contract-diff/RESULTS.md](evals/contract-diff/RESULTS.md).
@@ -74,7 +85,7 @@ Quatro princípios:
 ```
 ── O QUE OS AGENTES PRODUZIRAM ─────────────────────────────────────────────
 examples/<banco>/         queries de exemplo do banco (a entrada)
-  results/                o que os agentes geraram: contract.odcs.yaml, check.md, review.md
+  results/                o que os agentes geraram: contract.odcs.yaml, check.md, triage.md, review.md, answers.md
 
 ── O QUE DEFINE OS AGENTES ─────────────────────────────────────────────────
 AGENTS.md                 regras e mapa do projeto (lido pela IA em toda sessão: mantenha curto)
@@ -83,11 +94,13 @@ ROUTE.md                  pedido → sequência de skills
 .claude/skills/           as skills (uma pasta por skill)
   db-connect, db-explore-schema, db-monitor-queries          banco: acesso, estrutura, saúde
   sql-review, sql-explain-plan, sql-suggest-fix              SQL: revisão, plano, correção
-  contract-generate, contract-check, contract-diff           contratos ODCS
+  contract-generate, contract-check, contract-diff,          contratos ODCS
+  contract-triage
+  contract-ask                                               analista: responde perguntas pelo contrato
   eval-skills                                                avalia uma skill
 tools/                    o pouco que é código: regras SQL, compilador de contratos, consulta read-only e o JSON Schema do ODCS
 setup/                    como configurar o .env e o usuário somente leitura
-docs/                     arquitetura e como criar skills novas
+docs/                     arquitetura, como criar skills novas e histórias de uso real (storys/)
 
 ── O TREINO DOS AGENTES ────────────────────────────────────────────────────
 evals/                    casos de teste de cada skill (fixtures + gabarito) e o histórico de resultados
@@ -96,7 +109,8 @@ tests/                    testes das regras SQL e do compilador de contratos (py
 
 ## Documentação
 
-- [docs/historia-db_employees.md](docs/historia-db_employees.md): **comece por aqui.** A história de tudo o que os agentes fazem, contada num banco real.
+- [docs/storys/historia-db_employees.md](docs/storys/historia-db_employees.md): **comece por aqui.** A história de tudo o que os agentes fazem, contada num banco real.
+- [docs/storys/historia-db_employees-2.md](docs/storys/historia-db_employees-2.md): a continuação: a triagem de falhas e o analista que responde pelo contrato.
 - [docs/arquitetura.md](docs/arquitetura.md): por que skills em vez de código, custo de tokens, segurança em camadas, CLI ou MCP.
 - [docs/criando-skills.md](docs/criando-skills.md): como criar uma skill ou um agente novo.
 - [setup/README.md](setup/README.md): credenciais e usuário somente leitura.

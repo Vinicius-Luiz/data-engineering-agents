@@ -18,11 +18,18 @@ Escolha a linha que mais se parece com o pedido e siga a sequência. Pule um pas
 |---|---|
 | "Crie / gere o contrato do banco X (ou destas tabelas)" | `db-connect` → `db-explore-schema` → `contract-generate` |
 | "O banco X cumpre o contrato?" / "valide o contrato" | `db-connect` → `contract-check` |
+| "O check falhou: por quê? desde quando? quem sofre?" / "decida os problemas conhecidos" | `contract-check` (se ainda não rodou) → `contract-triage` |
 | "Mudei o contrato (ou o schema vai mudar): quebra alguém?" | `contract-diff` |
 | "O schema do banco mudou, atualize o contrato" | `contract-check` → `contract-generate` (rascunho novo) → `contract-diff` (atual × rascunho) |
 | "Posso promover o contrato para active?" | `contract-check` (precisa CUMPRIR) + o humano preenche dono, SLA e decide os PROBLEMAS CONHECIDOS do `limitations` |
 
 Regra: o agente **nunca** muda `status` para `active` sozinho. Contrato é uma promessa que o humano assina.
+
+## Analista: "o que os dados dizem?"
+
+| Pedido do usuário | Sequência |
+|---|---|
+| Pergunta de negócio sobre os dados ("quantos funcionários temos hoje?", "salário médio de Sales") | `contract-ask` (precisa do contrato do banco; sem contrato, `contract-generate` antes) |
 
 ## Avaliação
 

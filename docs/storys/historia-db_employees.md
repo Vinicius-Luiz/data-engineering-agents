@@ -22,9 +22,9 @@ O primeiro problema de dar a uma IA acesso a um banco de RH é óbvio: **e se el
 
 A resposta foi construída em três camadas, uma por cima da outra:
 
-1. **No banco:** um usuário `agent` que só tem permissão de leitura ([setup/readonly_postgres.sql](../setup/readonly_postgres.sql)). Mesmo que tudo o mais falhasse, o PostgreSQL recusaria a escrita.
-2. **Na ferramenta:** toda consulta passa por [tools/db.ps1](../tools/db.ps1), que recusa `INSERT`, `UPDATE`, `DROP` e afins antes de chegar ao banco, e lê a senha do `.env` sozinho. O agente nunca vê a senha.
-3. **Nas regras:** o [AGENTS.md](../AGENTS.md) diz que correção vira **script para o humano executar**, nunca ação do agente.
+1. **No banco:** um usuário `agent` que só tem permissão de leitura ([setup/readonly_postgres.sql](../../setup/readonly_postgres.sql)). Mesmo que tudo o mais falhasse, o PostgreSQL recusaria a escrita.
+2. **Na ferramenta:** toda consulta passa por [tools/db.ps1](../../tools/db.ps1), que recusa `INSERT`, `UPDATE`, `DROP` e afins antes de chegar ao banco, e lê a senha do `.env` sozinho. O agente nunca vê a senha.
+3. **Nas regras:** o [AGENTS.md](../../AGENTS.md) diz que correção vira **script para o humano executar**, nunca ação do agente.
 
 Com isso, o agente entrou no banco pela skill `db-connect` e começou a estudar o terreno com a `db-explore-schema`, só pelo catálogo, sem ler nenhuma linha de dado. Ele descobriu:
 
@@ -58,7 +58,7 @@ E escreveu, na descrição de `amount`, o que ele **inferiu** sem poder confirma
 
 O contrato saiu com `status: draft`. **O agente nunca promove um contrato a `active`.** Prometer é papel de gente.
 
-→ [examples/db_employees/results/contract.odcs.yaml](../examples/db_employees/results/contract.odcs.yaml)
+→ [examples/db_employees/results/contract.odcs.yaml](../../examples/db_employees/results/contract.odcs.yaml)
 
 ---
 
@@ -66,7 +66,7 @@ O contrato saiu com `status: draft`. **O agente nunca promove um contrato a `act
 
 Um contrato só vale se alguém confere que ele está sendo cumprido. Aqui entra a peça mais nova do projeto, e a única que **deliberadamente não usa IA**.
 
-Antes, o próprio LLM montava o SQL de checagem a cada execução. Funcionava, mas duas execuções podiam gerar SQL diferente, e não havia como testar isso. Agora existe um **compilador**, [tools/contract_compile.py](../tools/contract_compile.py), que lê o YAML e devolve sempre o mesmo SQL:
+Antes, o próprio LLM montava o SQL de checagem a cada execução. Funcionava, mas duas execuções podiam gerar SQL diferente, e não havia como testar isso. Agora existe um **compilador**, [tools/contract_compile.py](../../tools/contract_compile.py), que lê o YAML e devolve sempre o mesmo SQL:
 
 ```yaml
 - id: salario_vigente_unico           # o que está no contrato...
@@ -91,7 +91,7 @@ O agente rodou a skill `contract-check` e o banco respondeu:
 
 Aqui está a sutileza que separa um bom agente de um otimista: **CUMPRE não quer dizer que o dado é bom.** Quer dizer que o banco cumpre as promessas que fizemos. Os 3 problemas conhecidos continuam lá, e o relatório os repete, para ninguém confundir as duas coisas.
 
-→ [examples/db_employees/results/check.md](../examples/db_employees/results/check.md)
+→ [examples/db_employees/results/check.md](../../examples/db_employees/results/check.md)
 
 ---
 
@@ -99,7 +99,7 @@ Aqui está a sutileza que separa um bom agente de um otimista: **CUMPRE não que
 
 Com o contrato pronto, entrou o segundo agente, o **SQL reviewer**, para revisar as 6 queries que leem esse banco. A skill `sql-review` trabalha em camadas, da mais barata para a mais cara.
 
-**1. Regras determinísticas.** O [tools/sql_rules.py](../tools/sql_rules.py) lê a árvore sintática de cada query e aplica 7 regras objetivas, sem gastar um token de IA. Achou um `SELECT *` na carga noturna e um `LIKE '%Engineer%'` que varre a tabela inteira.
+**1. Regras determinísticas.** O [tools/sql_rules.py](../../tools/sql_rules.py) lê a árvore sintática de cada query e aplica 7 regras objetivas, sem gastar um token de IA. Achou um `SELECT *` na carga noturna e um `LIKE '%Engineer%'` que varre a tabela inteira.
 
 **2. "Isso ao menos roda?"** O agente pediu ao banco o plano de execução de cada query, sem executá-las. Duas falharam:
 
@@ -131,7 +131,7 @@ E um último detalhe, que não é erro de SQL: a "série histórica 2000–2009"
 
 > **🔴 4 erros · 🟡 3 avisos · 🔵 1 info**, cada um com a linha, a evidência e o SQL corrigido.
 
-→ [examples/db_employees/results/review.md](../examples/db_employees/results/review.md)
+→ [examples/db_employees/results/review.md](../../examples/db_employees/results/review.md)
 
 ---
 
@@ -148,7 +148,7 @@ Os agentes pararam exatamente onde deviam parar. O que sobrou é decisão de gen
 
 ## Bastidores: como esta história foi produzida
 
-- **Nenhum agente sabia o resultado de antemão.** Cada banco teve um agente próprio, iniciado sem o contexto da conversa em que o projeto foi construído. Ele tinha só o [AGENTS.md](../AGENTS.md), o [ROUTE.md](../ROUTE.md), as skills e as ferramentas.
+- **Nenhum agente sabia o resultado de antemão.** Cada banco teve um agente próprio, iniciado sem o contexto da conversa em que o projeto foi construído. Ele tinha só o [AGENTS.md](../../AGENTS.md), o [ROUTE.md](../../ROUTE.md), as skills e as ferramentas.
 - **As skills são Markdown, não código.** O que exige julgamento (ler uma query, entender uma regra de negócio) está em `.claude/skills/`. O que é objetivo (regras de SQL, compilar o contrato, bloquear escrita) virou código pequeno e testado: 97 testes no pytest.
 - **Nada foi escrito no banco.** Toda saída foi para `examples/<banco>/results/`.
 
@@ -164,3 +164,5 @@ O mesmo processo rodou nos outros cinco bancos:
 | chinook | 6 tabelas | 5 | CUMPRE | 🔴 1 · 🟡 1 · 🔵 1 | receita por gênero 2,46× maior por causa das playlists |
 
 Todos os bancos **cumprem** seus contratos, e todos têm queries que **mentem** sobre eles. Essa é a lição da história inteira: **dado certo e resposta certa são coisas diferentes**. O contrato protege a primeira; o revisor, a segunda. E os dois só funcionam juntos porque um lê o que o outro escreveu.
+
+→ Continua em [Afinal, quantos funcionários a empresa tem?](historia-db_employees-2.md): a triagem dos problemas conhecidos e o analista que responde pelo contrato.

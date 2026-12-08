@@ -2,7 +2,7 @@
 
 Agentes de Data Engineering feitos de **skills em Markdown** que o LLM da sessão (Claude Code, Codex, Cursor...) executa. O LLM da sessão é o agente: não há chave de API nem loop em Python. Projeto em dupla (eu + Aron).
 
-Agentes atuais: **SQL reviewer** ("esta query está certa?") e **contratos de dados ODCS** ("este dado cumpre o que promete?").
+Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dados ODCS** ("este dado cumpre o que promete?", com a triagem quando não cumpre) e **analista** ("o que os dados dizem?", respondendo pelo contrato).
 
 ## Como trabalhar aqui
 
@@ -19,6 +19,16 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?") e **contratos de da
 - **Pouco ruído:** na dúvida, não aponte. Um problema, um achado.
 - **Contratos:** nunca promova um contrato para `status: active` nem invente dono, SLA ou regra de negócio. Isso é do humano. Todo contrato passa no `check-jsonschema` antes de ser entregue.
 
+## Preferências da dupla (não precisam ser repetidas)
+
+- **Markdown primeiro.** Comportamento novo é skill (`.md`). Script `.py` só quando é estritamente necessário (regra objetiva que precisa ser determinística e testada), e um arquivo pequeno, nunca um framework.
+- **Enxuto.** Não crie estruturas, pastas ou arquivos complementares sem necessidade; não infle arquivos que já existem.
+- **Só artefatos do padrão ODCS** para contratos.
+- **Docs para humanos:** README e `docs/` legíveis. Não mencione features removidas nem versões antigas.
+- **Histórias de uso real** ficam em `docs/storys/`, com números conferidos no banco e links para os produtos em `examples/<banco>/results/`.
+- **Git:** não faça commit nem push sem pedido explícito. Fique no branch atual.
+- Pedido que o usuário repetir vira linha nesta seção.
+
 ## Mapa
 
 **Tudo o que o agente produz vai para `examples/<banco>/results/`.** O resto do projeto define o agente; não grave produtos lá.
@@ -26,7 +36,7 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?") e **contratos de da
 | Caminho | O que é |
 |---|---|
 | `examples/<banco>/*.sql` | Queries de exemplo do banco (a entrada dos agentes) |
-| `examples/<banco>/results/` | **Produtos**: o que os agentes geraram para o banco (`contract.odcs.yaml`, `review.md`, `check.md`) |
+| `examples/<banco>/results/` | **Produtos**: o que os agentes geraram para o banco (`contract.odcs.yaml`, `check.md`, `triage.md`, `review.md`, `answers.md`) |
 | `ROUTE.md` | Roteador: pedido → skills |
 | `.claude/skills/` | Biblioteca de skills (uma pasta por skill, `SKILL.md`) |
 | `tools/sql_rules.py` | Regras determinísticas SR001-SR007 (`sqlglot`) |
