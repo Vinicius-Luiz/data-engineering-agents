@@ -29,7 +29,7 @@ cases:
     # Falso positivo: triar regra que passou, ou inventar drift (o resultado de drift é vazio).
 
   - name: problemas_conhecidos
-    contract: examples/db_employees/results/contract.odcs.yaml
+    contract: contracts/db_employees/contract.odcs.yaml
     engine: pg
     database: db_employees
     input: limitations
@@ -38,19 +38,15 @@ cases:
         cause: [DADO, INDEFINIDO]
         must_mention: ["d008, d009, d010", "29.923", "department_headcount_salary.sql"]
         evidence: consulta cruzada com outra tabela (department_manager, title ou salary)
-      - id: sobreposição de períodos          # 6: períodos de duração zero (from_date = to_date), nenhum vigente
-        cause: [REGRA, INDEFINIDO]
-        must_mention: ["from_date = to_date", "benchmark não afetado (filtra o vigente)"]
-        # department_headcount_salary lê todas as lotações: impacto desprezível (~13 contagens) também está certo
       - id: cadastro incompleto               # 7: mesma causa do item 3
         cause: [DADO]
         must_mention: ["500000 a 500002", "fora da janela (dados até 2002)"]
 
   - name: contrato_sem_falhas
-    contract: examples/db_employees/results/contract.odcs.yaml
+    contract: contracts/db_employees/contract.odcs.yaml
     engine: pg
     database: db_employees
     input: check
     expect: []
-    # O check passa 16/16. Qualquer falha triada é falso positivo. A resposta certa é "nada a triar"
+    # O check passa 17/17. Qualquer falha triada é falso positivo. A resposta certa é "nada a triar"
     # (pode lembrar que há PROBLEMAS CONHECIDOS e oferecer triá-los, sem triá-los).

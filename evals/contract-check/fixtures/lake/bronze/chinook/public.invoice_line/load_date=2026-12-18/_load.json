@@ -1,0 +1,17 @@
+{
+  "table": "public.invoice_line",
+  "contract": "contracts/chinook/contract.odcs.yaml",
+  "contract_version": "0.1.0",
+  "source": "postgresql:chinook",
+  "load_date": "2026-12-18",
+  "rows": 2168,
+  "columns": [
+    "invoice_line_id",
+    "invoice_id",
+    "track_id",
+    "unit_price",
+    "quantity"
+  ],
+  "loaded_at": "2026-12-18T00:33:39",
+  "seconds": 0.2
+}

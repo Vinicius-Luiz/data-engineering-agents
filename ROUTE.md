@@ -18,6 +18,7 @@ Escolha a linha que mais se parece com o pedido e siga a sequência. Pule um pas
 |---|---|
 | "Crie / gere o contrato do banco X (ou destas tabelas)" | `db-connect` → `db-explore-schema` → `contract-generate` |
 | "O banco X cumpre o contrato?" / "valide o contrato" | `db-connect` → `contract-check` |
+| "A bronze / a prata / o ouro do lake cumpre o contrato?" / "a carga trouxe tudo?" | `contract-check` (seção Camadas do lake) → `contract-triage` se falhar |
 | "O check falhou: por quê? desde quando? quem sofre?" / "decida os problemas conhecidos" | `contract-check` (se ainda não rodou) → `contract-triage` |
 | "Mudei o contrato (ou o schema vai mudar): quebra alguém?" | `contract-diff` |
 | "O schema do banco mudou, atualize o contrato" | `contract-check` → `contract-generate` (rascunho novo) → `contract-diff` (atual × rascunho) |
@@ -29,7 +30,29 @@ Regra: o agente **nunca** muda `status` para `active` sozinho. Contrato é uma p
 
 | Pedido do usuário | Sequência |
 |---|---|
-| Pergunta de negócio sobre os dados ("quantos funcionários temos hoje?", "salário médio de Sales") | `contract-ask` (precisa do contrato do banco; sem contrato, `contract-generate` antes) |
+| Pergunta de negócio sobre os dados ("quantos funcionários temos hoje?", "salário médio de Sales") | `contract-ask` (lê do ouro quando uma tabela dele responde; precisa do contrato do banco; sem contrato, `contract-generate` antes) |
+
+## Lake local: bronze → prata → ouro
+
+O lake é a plataforma (`pipelines/`), não um agente: os jobs Python carregam as camadas, e os agentes revisam, prometem, conferem e respondem.
+
+| Pedido do usuário | Sequência |
+|---|---|
+| "Crie uma tabela de ouro a partir desta query" | a query entra como está em `pipelines/gold/<banco>/<tabela>.sql` → `sql-review` (`reports/<banco>/review.md`; a correção só entra com aprovação humana) → `pipelines/gold_build.py` (recusa achado `error`) → `contract-generate` (seção Camada ouro) → `contract-check` (camada ouro) |
+| "Mude a limpeza da prata" / "o padrão do lake está certo?" | o humano aprova a mudança em `docs/padrao-lake.md` antes; depois, `pipelines/silver_transform.py` e `contract-check` (camada prata) |
+
+### Quem faz o quê (sem duplicidade)
+
+| Agente | Faz | Não faz |
+|---|---|---|
+| `sql-review` | revisa a lógica das receitas do ouro e de queries avulsas, e sugere a correção | não confere dados carregados nem aplica a correção (decisão humana) |
+| `contract-generate` | escreve a promessa: o contrato da origem e o do ouro (grão, regras, reconciliação com a prata) | não revisa SQL nem roda checks |
+| `contract-check` | mede se cada camada cumpre o seu contrato e onde a falha nasceu (origem, bronze, prata ou receita) | não explica a causa nem corrige |
+| `contract-triage` | explica a falha: desde quando, por quê, quem sofre e o próximo passo do humano | não corrige dado, receita nem contrato |
+| `contract-diff` | diz se uma mudança de contrato quebra consumidores | não gera contrato |
+| `contract-ask` | responde perguntas de negócio, preferindo o ouro, com prova independente | não cria tabelas nem muda receitas |
+
+O padrão de limpeza (`docs/padrao-lake.md`) não é de nenhum agente: o agente propõe com evidência, o humano aprova, o job aplica.
 
 ## Avaliação
 

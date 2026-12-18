@@ -53,8 +53,8 @@ Peça à IA: "use a skill db-connect nos dois bancos". Ela confere a conexão **
 Ou, direto no terminal:
 
 ```powershell
-powershell -NoProfile -File tools/db.ps1 -Engine pg -Query "SELECT current_user"
-powershell -NoProfile -File tools/db.ps1 -Engine mssql -Query "SELECT SUSER_NAME()"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/db.ps1 -Engine pg -Query "SELECT current_user"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/db.ps1 -Engine mssql -Query "SELECT SUSER_NAME()"
 ```
 
 ## MCP no lugar da CLI?

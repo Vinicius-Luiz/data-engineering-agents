@@ -1,0 +1,18 @@
+{
+  "table": "gold.artists_catalog_coverage",
+  "recipe": "pipelines/gold/chinook/artists_catalog_coverage.sql",
+  "load_date": "2026-12-18",
+  "rows": 110,
+  "columns": [
+    "artist_id",
+    "artista",
+    "load_date"
+  ],
+  "silver": {
+    "public.album": "load_date=2026-12-18",
+    "public.artist": "load_date=2026-12-18",
+    "public.invoice_line": "load_date=2026-12-18",
+    "public.track": "load_date=2026-12-18"
+  },
+  "loaded_at": "2026-12-18T01:43:49"
+}

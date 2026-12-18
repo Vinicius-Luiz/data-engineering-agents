@@ -7,7 +7,7 @@ status: draft
 description:
   purpose: Cadastro de funcionários e histórico de salários.
   usage: >-
-    Consumidores conhecidos (examples/db_employees/): active_engineers_headcount.sql,
+    Consumidores conhecidos (pipelines/gold/db_employees/): active_engineers_headcount.sql,
     department_headcount_salary.sql, employee_total_compensation.sql, salary_full_extract.sql,
     salary_trend_2000_2009.sql. Tabelas históricas têm um registro por período [from_date, to_date];
     o registro vigente é o de to_date = '9999-01-01'.

@@ -5,3 +5,8 @@ __pycache__/
 .pytest_cache/
 venv/
 .agent-notes/
+
+# Data lake local: só a estrutura de pastas vai para o git
+lake/**
+!lake/*/
+!lake/*/.gitkeep

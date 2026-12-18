@@ -1,16 +1,37 @@
 # Data Engineering Agents
 
-Agentes de IA para o dia a dia de engenharia de dados, escritos como **instruções em Markdown** (skills). Quem executa é a ferramenta de IA que você já usa (Claude Code, Codex, Cursor...). Ela lê as instruções, consulta os seus bancos **só para leitura** e devolve um relatório. Não precisa de chave de API nem de código de agente.
+Agentes de IA para o dia a dia de engenharia de dados. Cada agente é um conjunto de **instruções em Markdown** (as *skills*), e quem as executa é a ferramenta de IA que você já usa: Claude Code, Codex, Cursor. Ela lê as instruções, consulta os bancos **só para leitura** e devolve um relatório. Não há chave de API nem código de agente para manter.
 
-Hoje são três agentes, que se complementam:
+## Os três agentes
 
-| Agente | Responde | Exemplo do que ele pega |
+| Agente | Pergunta que responde | Um exemplo real |
 |---|---|---|
-| **SQL Reviewer** | "Esta **query** está certa?" | Um join que multiplicava a receita por 2,46; uma "receita" que incluía imposto e frete; duas queries que nem rodavam |
-| **Contratos de dados** (padrão [ODCS](https://bitol-io.github.io/open-data-contract-standard/latest/)) | "Este **dado** cumpre o que promete?" | 100.645 posts com autor inexistente; pagamentos registrados 211 dias antes do aluguel; uma mudança de schema que quebraria 5 relatórios |
-| **Analista** | "O que os **dados** dizem?" | "Quantos funcionários temos hoje?" respondido com 240.124, e não com os 300.027 de um `COUNT(*)`, porque o contrato define o que é "hoje" |
+| **SQL Reviewer** | "Esta **query** está certa?" | Achou o join que multiplicava a receita por gênero por 2,46 |
+| **Contratos de dados** ([ODCS](https://bitol-io.github.io/open-data-contract-standard/latest/)) | "Este **dado** cumpre o que promete?" | Achou 100.645 posts com autor inexistente e uma mudança de schema que quebraria 5 relatórios |
+| **Analista** | "O que os **dados** dizem?" | Respondeu "quantos funcionários temos hoje?" com 240.124, e não com os 300.027 de um `COUNT(*)`, porque o contrato define o que é "hoje" |
 
-O SQL Reviewer e o Analista leem os contratos para entender o **significado** dos dados. Um contrato que diz "`amount` é o salário anual vigente, não o valor pago" transforma um `SUM(amount)` suspeito num erro claro.
+Os três se apoiam no **contrato**, o documento que diz o que cada tabela e coluna significa. Quando o contrato diz que `amount` é o salário anual e não o valor pago, um `SUM(amount)` suspeito vira um erro claro.
+
+## Como tudo se encaixa
+
+```
+  banco de origem ──► bronze ──► prata ──► ouro          (o data lake local, em pipelines/)
+   (PostgreSQL,       cópia      limpa     as queries
+    SQL Server)       fiel       pelo      de negócio
+                                 padrão    do time
+        │               │          │         │
+        └───────────────┴────┬─────┴─────────┘
+                             │
+          contratos ODCS: o que cada camada promete       (contracts/)
+                             │
+     ┌───────────────────────┼────────────────────────┐
+  SQL Reviewer          Contratos                  Analista
+  revisa as queries     confere cada camada,       responde perguntas,
+  do ouro               explica as falhas          pelo ouro quando ele está aprovado
+     └───────────────────────┼────────────────────────┘
+                             ▼
+              relatórios descartáveis                      (reports/)
+```
 
 ## Começo rápido
 
@@ -20,113 +41,90 @@ python -m venv .venv
 Copy-Item .env.example .env        # preencha as credenciais: veja setup/README.md
 ```
 
-Abra a pasta no Claude Code (ou outra ferramenta de IA com terminal) e peça em português mesmo:
+Abra a pasta na sua ferramenta de IA e peça em português mesmo. Ela escolhe as skills sozinha, pelo [ROUTE.md](ROUTE.md).
 
-**SQL Reviewer**
-- "Revise as queries em `examples/pagila`"
-- "Por que esta query está lenta? `<query>`"
-- "Faça uma auditoria completa do StackOverflow2010"
-
-**Contratos de dados**
+- "Revise as queries em `pipelines/gold/pagila`"
+- "Por que esta query está lenta?"
 - "Gere o contrato do banco northwind"
 - "O db_employees cumpre o contrato?"
 - "Mudei o contrato do db_employees. Isso quebra alguém?"
 - "O check falhou: por quê, desde quando e quem é afetado?"
-
-**Analista**
+- "A prata do chinook cumpre o contrato?"
 - "Quantos funcionários o db_employees tem hoje?"
-- "Qual o salário médio atual em Sales?"
 
-A IA escolhe sozinha quais skills usar, consultando o [ROUTE.md](ROUTE.md).
+## Onde fica cada coisa
 
-## O que os agentes produziram: `examples/`
+A pergunta que mais importa é: **posso apagar?**
 
-**Tudo o que os agentes produzem fica em [`examples/`](examples/)**, uma pasta por banco. O resto do projeto é a definição dos agentes (skills, ferramentas) e o treino deles (evals).
+| Pasta | O que tem | Pode apagar? |
+|---|---|---|
+| [`contracts/<banco>/`](contracts/) | Os contratos: `contract.odcs.yaml` (origem, bronze e prata) e `contract-gold.odcs.yaml` (ouro) | **Não.** O humano assina |
+| [`pipelines/gold/<banco>/`](pipelines/gold/) | As queries de negócio do time, como foram escritas, certas ou não | **Não.** Correção só com aprovação humana |
+| [`reports/<banco>/`](reports/) | O que os agentes concluíram: revisão, conformidade, triagem, respostas ([o que é cada arquivo](reports/README.md)) | **Sim.** Rodar o agente de novo reescreve |
+| `lake/` | Os dados das camadas, em Parquet | Sim. Fica fora do git; os jobs recriam |
 
-| O quê | Onde |
-|---|---|
-| Queries de exemplo de cada banco (a entrada) | `examples/<banco>/*.sql` |
-| O que os agentes produziram para o banco | `examples/<banco>/results/`: `contract.odcs.yaml` (contrato ODCS), `check.md` (o banco cumpre o contrato?), `triage.md` (por que algo falhou e o que fazer), `review.md` (revisão das queries) e `answers.md` (perguntas respondidas pelo analista) |
-
-## Como os contratos funcionam
+O resto do projeto:
 
 ```
-contract-generate          contract-check                 contract-diff
-banco → rascunho ODCS      banco × contrato               contrato antigo × novo
-  (status: draft)            (schema e regras)              (quebra? quem é afetado?)
-        │                          │                              │
-        ▼                          ▼                              ▼
-  contract.odcs.yaml +       veredito: CUMPRE /             veredito: QUEBRA /
-  o que você decide (dono,   CUMPRE COM RESSALVAS /         COMPATÍVEL, com a versão
-  SLA, PII, dados ruins)     NÃO CUMPRE                     certa e os arquivos afetados
-                                   │
-                                   ▼ falhou?
-                             contract-triage
-                             desde quando, por quê (dado, regra ou schema),
-                             quem é afetado e o que o humano decide
+.claude/skills/    as skills, uma pasta por skill
+ROUTE.md           pedido → sequência de skills
+AGENTS.md          as regras do projeto, lidas pela IA em toda sessão (CLAUDE.md aponta para ele)
+tools/             o pouco que é código: regras SQL, compilador de contratos, consulta só leitura
+pipelines/         os jobs do lake: bronze_load.py, silver_transform.py, gold_build.py
+docs/              arquitetura, padrão do lake, como criar skills e histórias de uso real
+evals/             casos de teste de cada skill e o histórico de resultados
+tests/             testes do código (pytest)
+setup/             credenciais e o usuário só leitura
 ```
 
-O contrato fica em `examples/<banco>/results/contract.odcs.yaml`, no padrão ODCS. Vereditos vêm na conversa, ou em `results/check.md` quando você pede para salvar. Um exemplo do diff detectando uma mudança que quebra 5 queries está em [evals/contract-diff/RESULTS.md](evals/contract-diff/RESULTS.md).
+## O data lake local
 
-Quatro princípios:
-- **A IA descobre, você promete.** Ela lê o banco e propõe; o contrato só vira `active` quando você aprovar.
-- **Toda regra é testada nos dados** antes de entrar. As que falham hoje não viram regra: ficam registradas como problema conhecido no `description.limitations`, e você decide se corrige o dado ou descarta a regra.
-- **A checagem não depende da IA.** O `tools/contract_compile.py` transforma o contrato em SQL, sempre o mesmo para o mesmo contrato, e traduz para qualquer plataforma (`--dialect duckdb`, `databricks`, `snowflake`, `bigquery`...). A IA só roda e interpreta.
-- **Contratos válidos de verdade.** Todo YAML passa pelo JSON Schema oficial do ODCS v3.2.0 (também no CI).
+O lake simula uma plataforma de dados, para os agentes trabalharem sobre algo parecido com produção. Três jobs carregam as camadas, **uma tabela por execução**, o formato que cada task terá quando o Airflow entrar:
+
+| Camada | Job | O que faz |
+|---|---|---|
+| **bronze** | [`bronze_load.py`](pipelines/bronze_load.py) | Copia da origem as tabelas e colunas que o contrato promete, sem mudar nada |
+| **prata** | [`silver_transform.py`](pipelines/silver_transform.py) | Limpa a bronze pelo [padrão do lake](docs/padrao-lake.md), as mesmas regras em toda tabela |
+| **ouro** | [`gold_build.py`](pipelines/gold_build.py) | Roda cada query de `pipelines/gold/<banco>/` sobre a prata. Se a query tiver um erro grave, como um produto cartesiano, a task falha |
+
+Para carregar um banco inteiro:
+
+```powershell
+$c = "contracts/db_employees/contract.odcs.yaml"
+foreach ($t in .\.venv\Scripts\python pipelines/bronze_load.py --contract $c --list) { .\.venv\Scripts\python pipelines/bronze_load.py --contract $c --table $t }
+foreach ($t in .\.venv\Scripts\python pipelines/silver_transform.py --contract $c --list) { .\.venv\Scripts\python pipelines/silver_transform.py --contract $c --table $t }
+foreach ($t in .\.venv\Scripts\python pipelines/gold_build.py --database db_employees --list) { .\.venv\Scripts\python pipelines/gold_build.py --database db_employees --table $t }
+```
+
+Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a prata?". O agente de contratos confere cada camada e diz onde cada falha nasceu: na origem, na carga, na limpeza ou na query. Hoje os seis ouros **não cumprem** o contrato, de propósito: as queries do time têm defeitos, e o contrato do ouro os denuncia. O `review.md` de cada banco diz qual é o defeito e como corrigir.
 
 ## Segurança
 
-- **Só leitura.** Toda consulta passa por `tools/db.ps1`, que recusa escrita. Os scripts de [setup/](setup/) criam um usuário `agent` sem permissão de escrita em cada banco.
-- **Senhas ficam no `.env`**, fora do git. A IA nunca as lê.
-- **Correções viram script para você** executar. A IA não altera nada no banco.
+- **Só leitura.** Toda consulta passa por `tools/db.ps1`, que recusa escrita, e o usuário do banco não tem permissão de escrever.
+- **As senhas ficam no `.env`**, fora do git. A IA nunca o lê.
+- **A IA não altera nada no banco.** Uma correção vira um script para você revisar e executar.
 
-## Estrutura
+## Leia mais
 
-```
-── O QUE OS AGENTES PRODUZIRAM ─────────────────────────────────────────────
-examples/<banco>/         queries de exemplo do banco (a entrada)
-  results/                o que os agentes geraram: contract.odcs.yaml, check.md, triage.md, review.md, answers.md
-
-── O QUE DEFINE OS AGENTES ─────────────────────────────────────────────────
-AGENTS.md                 regras e mapa do projeto (lido pela IA em toda sessão: mantenha curto)
-CLAUDE.md                 aponta para o AGENTS.md
-ROUTE.md                  pedido → sequência de skills
-.claude/skills/           as skills (uma pasta por skill)
-  db-connect, db-explore-schema, db-monitor-queries          banco: acesso, estrutura, saúde
-  sql-review, sql-explain-plan, sql-suggest-fix              SQL: revisão, plano, correção
-  contract-generate, contract-check, contract-diff,          contratos ODCS
-  contract-triage
-  contract-ask                                               analista: responde perguntas pelo contrato
-  eval-skills                                                avalia uma skill
-tools/                    o pouco que é código: regras SQL, compilador de contratos, consulta read-only e o JSON Schema do ODCS
-setup/                    como configurar o .env e o usuário somente leitura
-docs/                     arquitetura, como criar skills novas e histórias de uso real (storys/)
-
-── O TREINO DOS AGENTES ────────────────────────────────────────────────────
-evals/                    casos de teste de cada skill (fixtures + gabarito) e o histórico de resultados
-tests/                    testes das regras SQL e do compilador de contratos (pytest)
-```
-
-## Documentação
-
-- [docs/storys/historia-db_employees.md](docs/storys/historia-db_employees.md): **comece por aqui.** A história de tudo o que os agentes fazem, contada num banco real.
-- [docs/storys/historia-db_employees-2.md](docs/storys/historia-db_employees-2.md): a continuação: a triagem de falhas e o analista que responde pelo contrato.
-- [docs/arquitetura.md](docs/arquitetura.md): por que skills em vez de código, custo de tokens, segurança em camadas, CLI ou MCP.
-- [docs/criando-skills.md](docs/criando-skills.md): como criar uma skill ou um agente novo.
-- [setup/README.md](setup/README.md): credenciais e usuário somente leitura.
+- [Primeira história](docs/storys/historia-db_employees.md): **comece por aqui.** Os agentes descobrindo, num banco real, por que um painel contava 22 mil funcionários a mais.
+- [Segunda história](docs/storys/historia-db_employees-2.md): a triagem das falhas e o analista respondendo pelo contrato.
+- [História do lake](docs/storys/historia-chinook-lake.md): uma receita com defeito atravessando bronze, prata e ouro.
+- [Arquitetura](docs/arquitetura.md): por que é assim. Skills em vez de código, o que é Python, como o lake e os contratos foram pensados.
+- [Padrão do lake](docs/padrao-lake.md): as regras de limpeza da prata.
+- [Criando skills](docs/criando-skills.md): como criar um agente novo.
 
 ## Para quem desenvolve
 
 ```powershell
-.\.venv\Scripts\python -m pytest -q                                                          # regras SQL + compilador
-.\.venv\Scripts\python tools/contract_compile.py examples/pagila/results/contract.odcs.yaml -d duckdb   # SQL de checagem
-.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json examples/*/results/contract.odcs.yaml
+.\.venv\Scripts\python -m pytest -q
+.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json contracts/*/*.odcs.yaml
 ```
 
-Mudou uma skill? Peça à IA "use a skill eval-skills em <skill>" antes e depois, e compare com o `RESULTS.md` da pasta de evals.
+Mudou uma skill? Peça à IA "use a skill eval-skills em <skill>" antes e depois da mudança, e compare com o `RESULTS.md` da pasta de evals.
 
 ## Em aberto
 
-- [ ] Preencher dono e SLA dos contratos, decidir os problemas conhecidos (`limitations`) e promover os primeiros para `active`
-- [ ] Revisão automática em PRs via Claude Code em modo headless ([docs/arquitetura.md](docs/arquitetura.md))
-- [ ] Open source ou uso interno/portfólio? Divisão dos próximos agentes com o Aron
+- [ ] Preencher dono e SLA dos contratos e promover os primeiros para `active`
+- [ ] Airflow orquestrando as cargas, com o check de contrato entre as camadas
+- [ ] Revisão automática em PRs, com a ferramenta de IA em modo headless
+- [ ] Open source ou uso interno? Divisão dos próximos agentes com o Aron

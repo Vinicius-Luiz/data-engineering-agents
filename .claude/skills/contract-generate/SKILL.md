@@ -1,6 +1,6 @@
 ---
 name: contract-generate
-description: Gera um rascunho de contrato de dados no padrão ODCS v3.2.0 (YAML) a partir de um banco PostgreSQL ou SQL Server, separando o que é fato do catálogo, o que é regra sugerida e testada nos dados, e o que só o humano sabe. Use quando o usuário pedir para criar ou documentar o contrato de um banco ou de tabelas.
+description: Gera um rascunho de contrato de dados no padrão ODCS v3.2.0 (YAML) a partir de um banco PostgreSQL ou SQL Server (ou das tabelas do ouro do lake local), separando o que é fato do catálogo, o que é regra sugerida e testada nos dados, e o que só o humano sabe. Use quando o usuário pedir para criar ou documentar o contrato de um banco ou de tabelas.
 ---
 
 # contract-generate
@@ -11,7 +11,7 @@ Monta o contrato de um conjunto de tabelas. O banco responde **como o dado é**;
 
 Contrato é para dado **consumido por alguém**. Em ordem de preferência:
 1. as tabelas que o usuário listar;
-2. as tabelas lidas pelas queries que o projeto conhece (`examples/<banco>/*.sql`, pastas de SQL do usuário). Isso também dá a lista de **consumidores**;
+2. as tabelas lidas pelas queries que o projeto conhece (`pipelines/gold/<banco>/*.sql`, pastas de SQL do usuário). Isso também dá a lista de **consumidores**;
 3. tabelas de fato e dimensões centrais (`db-explore-schema`).
 
 Fora do escopo: staging, logs, tabelas de teste, backups. Um contrato por banco (ou domínio), com uma entrada em `schema` por tabela.
@@ -117,7 +117,7 @@ Não invente. Deixe fora do YAML (no ODCS, campo não preenchido é campo ausent
 
 ## 4. Escrever e validar
 
-Arquivo: `examples/<banco>/results/contract.odcs.yaml`. Esqueleto:
+Arquivo: `contracts/<banco>/contract.odcs.yaml`. Esqueleto:
 
 ```yaml
 apiVersion: v3.2.0
@@ -153,14 +153,26 @@ schema:
 Valide **sempre** contra o schema oficial guardado no projeto:
 
 ```powershell
-.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json examples/<banco>/results/contract.odcs.yaml
+.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json contracts/<banco>/contract.odcs.yaml
 ```
 
 Erro de validação: corrija o YAML. Não entregue contrato inválido.
 
+## Camada ouro do lake (`contract-gold.odcs.yaml`)
+
+O ouro não tem catálogo: cada tabela é o resultado de uma receita (`pipelines/gold/<banco>/<tabela>.sql`, rodada por `pipelines/gold_build.py`). O contrato do ouro promete o que a receita entrega. Os fatos vêm do Parquet e da receita, não do banco:
+- **escopo:** uma entrada por receita do banco; `physicalName: gold.<tabela>`; `authoritativeDefinitions: [{type: transformationImplementation, url: <caminho do .sql>}]` e `customProperties`: `consumidoPor` (o consumidor do cabeçalho da query de origem);
+- **colunas:** `DESCRIBE gold.<tabela>` pelo `tools/db.ps1 -Engine duckdb -Layer gold` (o `physicalType` é o tipo do DuckDB); `required: true` se a coluna não tem nulos; `description` a partir do que a receita calcula (fórmula e filtro), sem inventar além dela;
+- **chave:** o grão da receita (as colunas do `GROUP BY`, ou a PK da tabela de origem) vira `primaryKey` **e** a regra `<tabela>_grao_unico` (`metric: duplicateValues`, `arguments.properties`): Parquet não garante chave;
+- **regras:** `<tabela>_tem_linhas` (`metric: rowCount`, `mustBeGreaterThan: 0`) e pelo menos uma **reconciliação com a prata** (`type: sql`, `dimension: accuracy`): o que o **cabeçalho da receita promete** (a medida, o filtro, o período), calculado direto na prata, que o `db.ps1 -Layer gold` também monta. É ela que pega uma receita que multiplica linhas ou perde um filtro. Teste cada regra (passo 2), mas aqui a exceção é a regra: reconciliação que falha **fica** no contrato, com o valor medido na `description`, porque o defeito é da receita, não do dado (o `contract-check` aponta a falha e o `review.md` explica). Receita barrada pelo `gold_build.py` também entra, com as colunas do `DESCRIBE` da query. Arredondamento por linha justifica uma tolerância (`mustBeLessThan: 1`), nunca mais que isso;
+- **servidor:** `type: local`, `format: parquet`, `path: lake/gold/<banco>/gold.*/load_date=*/data.parquet` (o compilador lê `local` como DuckDB);
+- **`limitations`:** as ressalvas herdadas da origem que tocam o ouro e as decisões pendentes que a receita assumiu.
+
+Arquivo: `contracts/<banco>/contract-gold.odcs.yaml`, `status: draft`, validado no `check-jsonschema` como o da origem.
+
 ## Saída
 
-Só um arquivo, no padrão ODCS: `examples/<banco>/results/contract.odcs.yaml` (validado, `status: draft`). Não crie relatórios ao lado dele.
+Só um arquivo, no padrão ODCS: `contracts/<banco>/contract.odcs.yaml` (no ouro, `contract-gold.odcs.yaml`), validado e com `status: draft`. Não crie relatórios ao lado dele.
 
 Ao usuário, responda na conversa:
 - **escopo:** N tabelas · M colunas · R regras · K relacionamentos · validação ODCS v3.2.0 OK;

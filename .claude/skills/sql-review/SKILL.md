@@ -15,7 +15,7 @@ Você é um revisor sênior de SQL para engenharia de dados. Procure problemas r
    .\.venv\Scripts\python tools/sql_rules.py <arquivos ou pasta> --dialect <dialeto> --format json
    ```
    Os achados SR001-SR007 entram no relatório com a **mensagem e a severidade da regra**: não os repita com outras palavras, nem crie um segundo achado para a mesma causa. Você **pode** acrescentar uma linha `**Evidência:**` com o que o banco mostrou (ex.: o tamanho do produto cartesiano). Exceções de severidade: se o schema **provar** que o risco não existe (ex.: SR006 com a coluna da subquery `NOT NULL`), rebaixe para `info`; se provar que é **pior**, suba. Nos dois casos, cite a evidência. As `notes` indicam trechos que o parser não leu; revise esses trechos só por julgamento.
-3. **Compila?** Com o banco de origem acessível, verifique se cada query compila pedindo o plano estimado (`sql-explain-plan`, seção "Várias queries"). Ele não executa a query, mas valida tipos, funções e colunas no banco real. Erro aqui é achado `error` (`correctness`): a query não roda. Ex.: `ROUND(double precision, integer)` não existe no PostgreSQL; `PERCENTILE_CONT` devolve `double precision`, então precisa de `::numeric`. Erros assim passam pela leitura e pelas regras.
+3. **Compila?** Com o banco de origem acessível, verifique se cada query compila pedindo o plano estimado (`sql-explain-plan`, seção "Várias queries"). Ele não executa a query, mas valida tipos, funções e colunas no banco real. Erro aqui é achado `error` (`correctness`): a query não roda. Ex.: `ROUND(double precision, integer)` não existe no PostgreSQL; `PERCENTILE_CONT` devolve `double precision`, então precisa de `::numeric`. Erros assim passam pela leitura e pelas regras. **Receitas do ouro** (`pipelines/gold/<banco>/*.sql`): o dialeto é `duckdb` e o "banco" é a prata do lake, com os nomes da origem; compile com `EXPLAIN` pelo `tools/db.ps1 -Engine duckdb -Layer silver -Database <banco>`. O schema e os volumes vêm do contrato da origem, que vale também para a prata.
 4. **Leia cada arquivo** com números de linha. Arquivo com mais de 400 linhas: revise primeiro os trechos com joins, agregações e filtros.
 5. **Schema real.** Se o banco de origem estiver acessível (`db-connect` funciona), confirme as suspeitas com o `db-explore-schema` antes de afirmar. Exemplos:
    - "o join duplica linhas?" → a coluna é PK ou unique do lado "um"?
@@ -24,14 +24,14 @@ Você é um revisor sênior de SQL para engenharia de dados. Procure problemas r
    - "a coluna existe com esse tipo?"
 
    Use as notas de `.agent-notes/` quando existirem. **Achado confirmado pelo schema sobe de confiança, e isso deve aparecer na mensagem** (ex.: "PK de `addresses` é `(customer_id, address_id)`").
-6. **Contrato de dados.** Se existir `examples/<banco>/results/contract.odcs.yaml`, leia `description.limitations` e, das tabelas que a query usa, a `description`, as descrições de coluna, o `transformLogic` e as regras de `quality`. O contrato diz **o que o dado significa**, e o banco não diz:
+6. **Contrato de dados.** Se existir `contracts/<banco>/contract.odcs.yaml`, leia `description.limitations` e, das tabelas que a query usa, a `description`, as descrições de coluna, o `transformLogic` e as regras de `quality`. O contrato diz **o que o dado significa**, e o banco não diz:
    - "salário anual vigente no período, não valor pago" → somar `amount` é erro;
    - "TotalDue inclui imposto e frete" → usar como receita é erro;
    - "vigente = `to_date` '9999-01-01'" → contar sem esse filtro é erro.
 
    Achado que contradiz o contrato cita o contrato como evidência (ex.: "o contrato `db_employees-rh` define `amount` como taxa anual"). Contrato com `status: draft` é evidência, mas diga que ainda não foi aprovado.
 7. **Julgamento**, pelo checklist abaixo.
-8. **Entregue** no formato de saída. Se o usuário pedir arquivo, salve o Markdown em `examples/<banco>/results/review.md` (ou onde ele indicar).
+8. **Entregue** no formato de saída. Se o usuário pedir arquivo, salve o Markdown em `reports/<banco>/review.md` (ou onde ele indicar).
 
 ## Checklist (em ordem de importância)
 

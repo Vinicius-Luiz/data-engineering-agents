@@ -25,23 +25,28 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dad
 - **Enxuto.** Não crie estruturas, pastas ou arquivos complementares sem necessidade; não infle arquivos que já existem.
 - **Só artefatos do padrão ODCS** para contratos.
 - **Docs para humanos:** README e `docs/` legíveis. Não mencione features removidas nem versões antigas.
-- **Histórias de uso real** ficam em `docs/storys/`, com números conferidos no banco e links para os produtos em `examples/<banco>/results/`.
+- **Histórias de uso real** ficam em `docs/storys/`, com números conferidos no banco e links para os produtos em `reports/<banco>/`.
 - **Git:** não faça commit nem push sem pedido explícito. Fique no branch atual.
+- **`pipelines/` não é código de agente.** É a plataforma de dados local (ETL que alimenta o `lake/`), o **objeto** em que os agentes trabalham, como os bancos. Python ali é normal; nos agentes, continua valendo "Markdown primeiro".
 - Pedido que o usuário repetir vira linha nesta seção.
 
 ## Mapa
 
-**Tudo o que o agente produz vai para `examples/<banco>/results/`.** O resto do projeto define o agente; não grave produtos lá.
+**Contratos ficam em `contracts/<banco>/` (permanentes: o humano assina). Todo o resto que o agente produz vai para `reports/<banco>/` (descartável: rodar o agente de novo reescreve).** Não grave produtos em outro lugar.
 
 | Caminho | O que é |
 |---|---|
-| `examples/<banco>/*.sql` | Queries de exemplo do banco (a entrada dos agentes) |
-| `examples/<banco>/results/` | **Produtos**: o que os agentes geraram para o banco (`contract.odcs.yaml`, `check.md`, `triage.md`, `review.md`, `answers.md`) |
+| `contracts/<banco>/` | Contratos ODCS: `contract.odcs.yaml` (origem, bronze e prata) e `contract-gold.odcs.yaml` (ouro) |
+| `reports/<banco>/` | Relatórios dos agentes, descartáveis: `review.md`, `check.md` (uma seção por camada), `triage.md`, `answers.md`. O [reports/README.md](reports/README.md) explica cada um |
 | `ROUTE.md` | Roteador: pedido → skills |
 | `.claude/skills/` | Biblioteca de skills (uma pasta por skill, `SKILL.md`) |
 | `tools/sql_rules.py` | Regras determinísticas SR001-SR007 (`sqlglot`) |
 | `tools/contract_compile.py` | Contrato ODCS → SQL de checagem (drift + regras), em qualquer dialeto do `sqlglot`. Sem IA: o `contract-check` roda o SQL, não o escreve |
-| `tools/db.ps1` | Consulta read-only ao PostgreSQL/SQL Server |
+| `tools/db.ps1` | Consulta read-only ao PostgreSQL/SQL Server, e ao DuckDB sobre o lake (`-Engine duckdb -Layer bronze|silver|gold`) |
+| `pipelines/` | Jobs do lake, uma tabela por execução (futuras tasks do Airflow): `bronze_load.py` (origem → bronze), `silver_transform.py` (bronze → prata, pelo `docs/padrao-lake.md`), `gold_build.py` (prata → ouro, pelas receitas `gold/<banco>/*.sql`) |
+| `pipelines/gold/<banco>/*.sql` | Receitas do ouro: as queries de negócio do time **como foram escritas**, certas ou não, só com a sintaxe traduzida para o DuckDB. São a entrada do `sql-review`; a correção só entra com aprovação humana. O `gold_build.py` recusa receita com achado `error` do `sql_rules.py` |
+| `docs/padrao-lake.md` | Regras de limpeza da prata: o agente propõe, o humano aprova, o job aplica |
+| `lake/` | Data lake local (`bronze/`, `silver/`, `gold/`), fora do git: só as pastas vão para o repositório |
 | `tools/odcs-json-schema-v3.2.0.json` | JSON Schema oficial do ODCS, para validar contratos |
 | `evals/<skill>/` | Treino/avaliação: casos de teste de cada skill (não são produtos) |
 | `setup/` | Guia do `.env` e scripts de usuário read-only |

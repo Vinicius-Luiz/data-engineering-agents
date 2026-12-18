@@ -9,9 +9,9 @@ import yaml
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from contract_compile import ContractError, compile_contract, main  # noqa: E402
+from contract_compile import ContractError, compile_contract, main, source_dialect  # noqa: E402
 
-CONTRACTS = sorted([*ROOT.glob("examples/*/results/contract.odcs.yaml"), *ROOT.glob("evals/*/fixtures/*.odcs.yaml")])
+CONTRACTS = sorted([*ROOT.glob("contracts/*/contract.odcs.yaml"), *ROOT.glob("evals/*/fixtures/*.odcs.yaml")])
 DIALECTS = ["postgres", "tsql", "duckdb", "databricks", "snowflake", "bigquery"]
 
 
@@ -75,3 +75,51 @@ def test_cli(tmp_path, capsys):
     bad = tmp_path / "c.yaml"
     bad.write_text(yaml.safe_dump(contract([{"metric": "rowCount"}])), encoding="utf-8")
     assert main([str(bad)]) == 2
+
+
+def test_files_mode_drops_nullability_and_length_but_checks_required_columns():
+    c = contract([])
+    c["schema"][0]["properties"][0]["logicalTypeOptions"] = {"maxLength": 4}
+    flat = " ".join(compile_contract(c, "duckdb", files=True).split())
+    assert "CASE WHEN c.is_nullable" not in flat and "character_maximum_length" not in flat
+    assert "'obrigatorias.t' AS regra" in flat and "WHERE c IS NULL" in flat
+    assert "obrigatorias" not in compile_contract(c, "duckdb")
+
+
+def test_files_mode_marks_catalog_rules_as_not_portable():
+    rule = {"id": "vol", "type": "sql", "severity": "error", "mustBeGreaterThan": 0,
+            "query": "SELECT SUM(p.rows) FROM sys.partitions AS p WHERE p.object_id = OBJECT_ID('dbo.t')"}
+    c = contract([rule])
+    c["servers"][0]["type"] = "sqlserver"
+    sql = compile_contract(c, "duckdb", files=True)
+    assert "não portável" in sql and "sys.partitions" not in sql
+    assert "sys.partitions" in compile_contract(c, "tsql")
+
+
+def test_unsigned_integers_are_integers():
+    from contract_compile import LOGICAL_TYPE
+    assert "'utinyint'" in LOGICAL_TYPE and "'ubigint'" in LOGICAL_TYPE
+
+
+def test_local_files_server_compiles_to_duckdb():
+    c = {"servers": [{"server": "lake", "type": "local", "path": "lake/gold/x/*/*/data.parquet", "format": "parquet"}],
+         "schema": [{"name": "t", "physicalName": "gold.t", "properties": [{"name": "id", "logicalType": "integer"}],
+                     "quality": [{"id": "grao", "metric": "duplicateValues", "arguments": {"properties": ["id"]},
+                                  "mustBe": 0, "severity": "error"}]}]}
+    assert source_dialect(c) == "duckdb"
+    assert "gold.t" in compile_contract(c, files=True)
+
+
+def test_exclude_marks_dependent_rules_unmeasured_and_keeps_the_rest():
+    c = {"servers": [{"server": "lake", "type": "local"}],
+         "schema": [{"name": "a", "physicalName": "gold.a",
+                     "properties": [{"name": "id", "required": True}, {"name": "pos", "required": True}],
+                     "quality": [{"id": "usa_pos", "type": "sql", "query": "SELECT COUNT(*) FROM gold.a WHERE pos < 0", "mustBe": 0},
+                                 {"id": "grao", "metric": "duplicateValues", "arguments": {"properties": ["id"]}, "mustBe": 0},
+                                 {"id": "usa_b", "type": "sql", "query": "SELECT COUNT(*) FROM public.b", "mustBe": 0}]},
+                    {"name": "b", "physicalName": "public.b", "properties": [{"name": "x", "required": True}],
+                     "quality": [{"id": "b_linhas", "metric": "rowCount", "mustBeGreaterThan": 0}]}]}
+    sql = compile_contract(c, files=True, exclude=frozenset({"gold.a.pos", "public.b"}))
+    assert "não medida: gold.a.pos ausente" in sql and "não medida: public.b ausente" in sql
+    assert sql.count("não medida") == 4                     # usa_pos, usa_b, obrigatorias.b, b_linhas
+    assert "'grao'" in sql and '"pos" IS NULL' not in sql   # grao continua medida; obrigatorias.a sem a coluna ausente

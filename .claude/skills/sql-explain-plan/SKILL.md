@@ -23,7 +23,7 @@ Mostra **como** o banco pretende executar a query e aponta o gargalo. Por padrã
      GO
      ```
    ```powershell
-   powershell -NoProfile -File tools/db.ps1 -Engine <pg|mssql> -Database <banco> -File $env:TEMP\plan.sql
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools/db.ps1 -Engine <pg|mssql> -Database <banco> -File $env:TEMP\plan.sql
    ```
 3. **Plano real, só quando precisar e se a query for barata.**
    - PostgreSQL: `EXPLAIN (ANALYZE, BUFFERS) <query>`. Ele **executa** a query; o helper avisa.
@@ -37,13 +37,13 @@ Mostra **como** o banco pretende executar a query e aponta o gargalo. Por padrã
 Para uma pasta inteira, não leia planos: só descubra quais queries **não compilam**. O status vem do **código de saída** do `tools/db.ps1` (não confie no texto, que muda com o idioma do servidor). Uma query por arquivo, sem `GO` no meio.
 
 ```powershell
-$pasta = 'examples/<banco>'; $engine = 'pg'; $banco = '<banco>'      # engine: pg | mssql
+$pasta = 'pipelines/gold/<banco>'; $engine = 'pg'; $banco = '<banco>'      # engine: pg | mssql
 foreach ($f in Get-ChildItem $pasta -Filter *.sql) {
   $sql = (Get-Content $f.FullName -Raw -Encoding UTF8).Trim().TrimEnd(';')
   $q = if ($engine -eq 'pg') { "EXPLAIN`n$sql;" } else { "SET SHOWPLAN_TEXT ON`r`nGO`r`n$sql`r`nGO" }
   $tmp = Join-Path $env:TEMP "compila_$($f.BaseName).sql"
   [IO.File]::WriteAllText($tmp, $q, (New-Object Text.UTF8Encoding $false))
-  $txt = (powershell -NoProfile -File tools/db.ps1 -Engine $engine -Database $banco -File $tmp -MaxRows 3 2>&1 | ForEach-Object { "$_".Trim() }) -join ' '
+  $txt = (powershell -NoProfile -ExecutionPolicy Bypass -File tools/db.ps1 -Engine $engine -Database $banco -File $tmp -MaxRows 3 2>&1 | ForEach-Object { "$_".Trim() }) -join ' '
   $ok = $LASTEXITCODE -eq 0; Remove-Item $tmp -ErrorAction SilentlyContinue
   if ($ok) { "{0,-34} compila" -f $f.Name; continue }
   $msg = if ($txt -match '(?:ERRO|ERROR):\s*(.+?)(?:\s+No (?:C:|linha)|\s+At line|\s+\+ |$)') { $Matches[1] }

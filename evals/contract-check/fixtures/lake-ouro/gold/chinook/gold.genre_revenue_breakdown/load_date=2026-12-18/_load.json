@@ -1,0 +1,19 @@
+{
+  "table": "gold.genre_revenue_breakdown",
+  "recipe": "pipelines/gold/chinook/genre_revenue_breakdown.sql",
+  "load_date": "2026-12-18",
+  "rows": 24,
+  "columns": [
+    "genero",
+    "receita_total",
+    "total_faturas",
+    "load_date"
+  ],
+  "silver": {
+    "public.genre": "load_date=2026-12-18",
+    "public.invoice_line": "load_date=2026-12-18",
+    "public.playlist_track": "load_date=2026-12-18",
+    "public.track": "load_date=2026-12-18"
+  },
+  "loaded_at": "2026-12-18T01:43:50"
+}

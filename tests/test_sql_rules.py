@@ -36,7 +36,7 @@ def test_cartesian_join_is_error_and_implicit_join_is_info():
 
 
 def test_implicit_join_whose_where_only_filters_is_still_cartesian():
-    # O WHERE existe, mas não liga as tabelas (caso real de examples/northwind/freight_cost_by_customer.sql).
+    # O WHERE existe, mas não liga as tabelas (caso real de pipelines/gold/northwind/freight_cost_by_customer.sql).
     assert rules_for("SELECT o.id FROM orders o, customers c WHERE o.order_date >= '1997-01-01'") == [("SR002", 1, "error")]
     # Três tabelas, só uma ligada: a que sobrou é cartesiana.
     sql = "SELECT 1 FROM a, b, c WHERE a.id = b.a_id AND a.dt > '2020-01-01'"

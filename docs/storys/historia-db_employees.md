@@ -1,168 +1,121 @@
 # A empresa que tinha 22 mil funcionários a mais
 
-*Uma história real, contada a partir do que os agentes fizeram no banco `db_employees` em 2026-12-03. Todos os números saíram do banco; nenhum foi inventado para a história.*
+*Uma história de uso real dos agentes no banco `db_employees` (PostgreSQL), contada em 2026-12-18. Todos os números saíram de consultas feitas nesse dia.*
 
----
+## Prólogo
 
-## Prólogo: um número que ninguém questionou
+Todo mês o RH publica no dashboard de People Analytics o headcount e o salário médio por departamento. A tabela vem de uma query do time, hoje receita do ouro do lake: [department_headcount_salary.sql](../../pipelines/gold/db_employees/department_headcount_salary.sql).
 
-Toda segunda-feira, o RH abre um painel com o headcount por departamento. Ele vem de `department_headcount_salary.sql`, uma query de 15 linhas que alguém escreveu há tempos e que nunca deu erro.
+Somando os sete departamentos do painel, a empresa tem **229.450** pessoas lotadas. Parece razoável, até alguém fazer outra conta: o banco tem **207.114** lotações vigentes. Alguém está contando 22 mil pessoas que não estão lá.
 
-O painel diz que a empresa tem **229.450** pessoas lotadas.
+Os agentes foram chamados sem saber nada do banco, nem do painel. O roteiro foi o de sempre: conhecer o banco, ler a promessa, conferir o banco contra ela e só então revisar as queries.
 
-A empresa tem **207.114**.
+## Capítulo 1: conhecer o banco
 
-Ninguém percebeu, porque um número errado que não dá erro tem cara de número certo. Esta é a história de como dois agentes acharam esses 22.336 funcionários fantasmas, e de tudo o que foi construído para que eles conseguissem.
+O `db-explore-schema` leu só o catálogo, sem varrer dados. Achou 11 tabelas, das quais cinco importam para o RH:
 
----
-
-## Capítulo 1: o agente que só podia olhar
-
-O primeiro problema de dar a uma IA acesso a um banco de RH é óbvio: **e se ela apagar alguma coisa?**
-
-A resposta foi construída em três camadas, uma por cima da outra:
-
-1. **No banco:** um usuário `agent` que só tem permissão de leitura ([setup/readonly_postgres.sql](../../setup/readonly_postgres.sql)). Mesmo que tudo o mais falhasse, o PostgreSQL recusaria a escrita.
-2. **Na ferramenta:** toda consulta passa por [tools/db.ps1](../../tools/db.ps1), que recusa `INSERT`, `UPDATE`, `DROP` e afins antes de chegar ao banco, e lê a senha do `.env` sozinho. O agente nunca vê a senha.
-3. **Nas regras:** o [AGENTS.md](../../AGENTS.md) diz que correção vira **script para o humano executar**, nunca ação do agente.
-
-Com isso, o agente entrou no banco pela skill `db-connect` e começou a estudar o terreno com a `db-explore-schema`, só pelo catálogo, sem ler nenhuma linha de dado. Ele descobriu:
-
-- 5 tabelas centrais: `employee`, `department`, `department_employee`, `title` e `salary`;
-- que três delas são **históricas**: cada linha é um período, `[from_date, to_date]`;
-- e a convenção que vai decidir esta história: **o registro vigente é o que tem `to_date = '9999-01-01'`**.
-
-Ele anotou tudo em `.agent-notes/pg_db_employees.md`, para não precisar redescobrir na próxima vez.
-
----
-
-## Capítulo 2: escrever a promessa
-
-Um banco diz **o que existe**. Ele não diz **o que significa**. A coluna `salary.amount` é um inteiro, mas é o salário do mês? do ano? o valor pago? O banco não sabe.
-
-Quem guarda o significado é um **contrato de dados**, no padrão aberto [ODCS v3.2.0](https://github.com/bitol-io/open-data-contract-standard). O agente o escreveu com a skill `contract-generate`, separando três tipos de informação:
-
-| Tipo | Quem decide | Exemplo no contrato |
+| tabela | linhas | chave primária |
 |---|---|---|
-| **Fato** do catálogo | o banco | `salary` tem PK `(employee_id, from_date)`; `gender` é um enum `M`/`F` |
-| **Regra** sugerida | o agente propõe, **os dados confirmam** | "no máximo uma lotação vigente por funcionário": testada, 0 violações em 286.897 linhas |
-| **Decisão** de negócio | só o humano | dono, SLA, se `amount` é mesmo anual |
+| `employee` | 300.027 | `id` |
+| `department` | 10 | `id` |
+| `department_employee` | 286.897 | `(employee_id, department_id)` |
+| `salary` | 2.844.047 (596 MB) | `(employee_id, from_date)` |
+| `title` | 443.308 | `(employee_id, title, from_date)` |
 
-A segunda linha é o coração do método: **nenhuma regra entra no contrato sem ser testada nos dados**. Dezesseis regras passaram e entraram. As que falharam não foram descartadas nem afrouxadas: o agente as registrou em `description.limitations` como **problemas conhecidos**, para um humano decidir se o erro está no dado ou na regra:
+As outras (séries de TV, estoque, cálculos) são tabelas de teste.
 
-> 1. **cobertura de lotação:** os departamentos **d008 (Logistic), d009 (Customers Relationship) e d010 (Architecture) não têm ninguém lotado**, nem no passado, e **33.010** funcionários com salário vigente não têm lotação vigente;
-> 2. **sobreposição:** 9 lotações caem dentro de outro período do mesmo funcionário;
-> 3. **cadastro incompleto:** 3 funcionários, admitidos em 2024 e 2025, não têm salário, cargo nem lotação.
+Duas coisas chamaram a atenção logo de cara:
 
-E escreveu, na descrição de `amount`, o que ele **inferiu** sem poder confirmar: *"provável taxa anual; não é valor pago; não é aditivo entre períodos"*.
+- **Não existe "funcionário ativo" no cadastro.** `employee` não tem data de desligamento. Quem está na empresa só aparece pelas tabelas históricas, que guardam um registro por período `[from_date, to_date]`. O período vigente é o de `to_date = '9999-01-01'`.
+- **A lotação é histórica.** A chave de `department_employee` é a dupla funcionário + departamento. Quem passou por dois departamentos tem duas linhas, e só uma delas é a vigente.
 
-O contrato saiu com `status: draft`. **O agente nunca promove um contrato a `active`.** Prometer é papel de gente.
+Quem conta "pessoas por departamento" nessa tabela e esquece o `to_date` conta todo mundo que já passou por lá.
 
-→ [examples/db_employees/results/contract.odcs.yaml](../../examples/db_employees/results/contract.odcs.yaml)
+## Capítulo 2: a promessa por escrito
 
----
+O banco já tem um contrato de dados, [contract.odcs.yaml](../../contracts/db_employees/contract.odcs.yaml), ainda em `draft`. Para conferir se ele ainda descreve o banco, o `contract-generate` escreveu um rascunho do zero, num arquivo temporário (contrato é permanente e quem assina é o humano, então o agente não sobrescreve o que existe).
 
-## Capítulo 3: conferir a promessa, sem IA
+O rascunho bateu com o contrato existente: mesmas tabelas, tipos, chaves e relacionamentos, a mesma definição de vigente e as mesmas regras temporais (no máximo uma lotação, um salário e um cargo vigentes por pessoa; `from_date <= to_date`). E chegou aos mesmos **problemas conhecidos**, que o contrato registra em `limitations` porque as regras falharam nos dados:
 
-Um contrato só vale se alguém confere que ele está sendo cumprido. Aqui entra a peça mais nova do projeto, e a única que **deliberadamente não usa IA**.
+- os departamentos d008 (Logistic), d009 (Customers Relationship) e d010 (Architecture) não têm nenhuma lotação;
+- 29.923 funcionários não têm lotação alguma, e **33.010** dos 240.124 que têm salário vigente não têm lotação vigente;
+- três cadastros (ids 500000, 500001 e 500002, admitidos em 2024 e 2025) não têm salário, cargo nem lotação.
 
-Antes, o próprio LLM montava o SQL de checagem a cada execução. Funcionava, mas duas execuções podiam gerar SQL diferente, e não havia como testar isso. Agora existe um **compilador**, [tools/contract_compile.py](../../tools/contract_compile.py), que lê o YAML e devolve sempre o mesmo SQL:
+Houve uma diferença: o contrato fala em 9 lotações de um dia só sobrepostas a outra do mesmo funcionário. Hoje são **13** (ex.: employee_id 91899, que entra em d004 e em d005 no mesmo dia, e sai de d005 no mesmo dia). É um detalhe, mas o número do contrato está velho e só o humano pode corrigi-lo. (A [segunda história](historia-db_employees-2.md) descobriu por quê: a regra dava 9 ou 13 conforme o desempate. Com a decisão do humano, o contrato v0.2.0 ganhou a regra `lotacao_sem_sobreposicao`, determinística, que passa com 0.)
 
-```yaml
-- id: salario_vigente_unico           # o que está no contrato...
-  type: sql
-  query: SELECT COUNT(*) FROM (SELECT employee_id FROM employees.salary
-         WHERE to_date = '9999-01-01' GROUP BY employee_id HAVING COUNT(*) > 1) x
-  mustBe: 0
-```
+A frase que importa para esta história está no `usage` do contrato: *para "atual" ou "ativo", filtre por `to_date = '9999-01-01'`*.
+
+## Capítulo 3: o banco cumpre o que promete
+
+O `contract-check` não usa IA para checar. O [tools/contract_compile.py](../../tools/contract_compile.py) transforma o contrato em SQL, e o agente só roda e interpreta. Resultado, na seção Origem do [check.md](../../reports/db_employees/check.md):
+
+**CUMPRE** · drift 0 · 16 de 16 regras passando.
+
+Nenhuma coluna mudou, as cinco chaves primárias e as quatro FKs estão lá, ninguém tem dois salários vigentes, nenhum período termina antes de começar.
+
+Era a peça que faltava: **o dado está como o contrato promete. Se o painel está errado, o defeito está na query.**
+
+## Capítulo 4: a query
+
+O `sql-review` revisou as seis receitas de [pipelines/gold/db_employees/](../../pipelines/gold/db_employees/), com o schema real e o contrato na mão. A do painel é curta:
 
 ```sql
--- ...vira uma linha do resultado, sempre no mesmo formato
-SELECT 'salario_vigente_unico' AS regra, 'error' AS severidade, m.v AS medido,
-       '= 0' AS esperado, CASE WHEN m.v = 0 THEN 1 ELSE 0 END AS passou
-FROM (SELECT COUNT(*) AS v FROM (...) AS x) AS m
+FROM employees.department          d
+JOIN employees.department_employee de ON de.department_id = d.id
+JOIN employees.employee             e ON e.id              = de.employee_id
+JOIN employees.salary               s ON s.employee_id     = e.id
+                                     AND s.to_date = '9999-01-01'
 ```
 
-A mesma regra, com `--dialect duckdb` ou `--dialect databricks`, sai traduzida para essas plataformas pelo `sqlglot`. O contrato não muda quando a plataforma muda.
+O salário está filtrado pelo vigente. A lotação, não. O `COUNT(DISTINCT e.id)` parece proteger contra duplicatas, mas só dentro de cada departamento: quem mudou de Development para Production é uma pessoa distinta nos dois.
 
-O agente rodou a skill `contract-check` e o banco respondeu:
+O revisor mediu, no PostgreSQL, a query como está e a mesma query com `de.to_date = '9999-01-01'`:
 
-> **Veredito: CUMPRE** · drift: 0 · regras: 16/16 passando
+| departamento | no painel | lotação vigente | a mais |
+|---|---:|---:|---:|
+| Development | 68.392 | 61.386 | 7.006 |
+| Production | 58.706 | 53.304 | 5.402 |
+| Sales | 42.000 | 37.701 | 4.299 |
+| Marketing | 16.252 | 14.842 | 1.410 |
+| Finance | 13.850 | 12.437 | 1.413 |
+| Quality Management | 15.990 | 14.546 | 1.444 |
+| Human Resources | 14.260 | 12.898 | 1.362 |
+| **total** | **229.450** | **207.114** | **22.336** |
 
-Aqui está a sutileza que separa um bom agente de um otimista: **CUMPRE não quer dizer que o dado é bom.** Quer dizer que o banco cumpre as promessas que fizemos. Os 3 problemas conhecidos continuam lá, e o relatório os repete, para ninguém confundir as duas coisas.
+Os 22.336 a mais têm duas origens:
 
-→ [examples/db_employees/results/check.md](../../examples/db_employees/results/check.md)
+- **13.349 pessoas** que mudaram de departamento e aparecem no antigo e no atual;
+- **8.987 pessoas** que ainda têm salário vigente, mas cuja única lotação já terminou: o painel as coloca no departamento que deixaram.
 
----
+O salário médio também se mexe um pouco, porque o salário atual dessas pessoas entra na média do departamento antigo (Sales: 88.842,16 no painel, 88.852,97 com o filtro).
 
-## Capítulo 4: o revisor que lia o contrato
+O erro não ficou só na query. A tabela `gold.department_headcount_salary`, carregada hoje no lake, soma os mesmos 229.450.
 
-Com o contrato pronto, entrou o segundo agente, o **SQL reviewer**, para revisar as 6 queries que leem esse banco. A skill `sql-review` trabalha em camadas, da mais barata para a mais cara.
+O mais curioso estava no arquivo ao lado. [department_salary_benchmark.sql](../../pipelines/gold/db_employees/department_salary_benchmark.sql), do time de Compensation & Benefits, filtra a lotação vigente e conta **207.114**. A empresa tinha dois painéis de departamento que discordavam em 22 mil pessoas, e o certo era o menos visto.
 
-**1. Regras determinísticas.** O [tools/sql_rules.py](../../tools/sql_rules.py) lê a árvore sintática de cada query e aplica 7 regras objetivas, sem gastar um token de IA. Achou um `SELECT *` na carga noturna e um `LIKE '%Engineer%'` que varre a tabela inteira.
+A revisão completa, em [review.md](../../reports/db_employees/review.md), traz mais quatro achados:
 
-**2. "Isso ao menos roda?"** O agente pediu ao banco o plano de execução de cada query, sem executá-las. Duas falharam:
+- **`employee_total_compensation.sql`** (erro): soma `amount` de todos os períodos e chama de "compensação total paga". O contrato diz que `amount` é o salário vigente no período (provável taxa anual), não um pagamento. Para o primeiro do ranking, a soma dá 2.553.036; ponderando pelos dias de cada período, 2.470.551.
+- **`active_engineers_headcount.sql`** (aviso): promete "engenheiros ativos", mas não filtra o cargo vigente. São 227.881 cargos de engenharia de 150.888 pessoas, e 120.510 ativos. Hoje as 100 linhas que ela devolve são todas vigentes, por sorte da ordenação.
+- **`salary_full_extract.sql`** (aviso): `SELECT *` em 596 MB toda noite.
+- Um `LIKE '%Engineer%'` (informativo, barato nesta tabela).
 
-```
-não existe a função round(double precision, integer)
-```
+## O que ficou para o humano
 
-O `PERCENTILE_CONT` devolve `double precision`, e no PostgreSQL o `ROUND(x, 2)` só existe para `numeric`. Os relatórios `department_salary_benchmark.sql` e `salary_trend_2000_2009.sql` **nunca rodaram**. Nenhuma leitura humana pegaria isso; o banco pegou em segundos.
+Os agentes não corrigem nada sozinhos: o banco é só leitura, a receita só muda com aprovação e o contrato só o humano assina. Ficaram estas decisões:
 
-**3. O schema e o contrato como prova.** Foi aqui que os fantasmas apareceram. A query do painel de segunda-feira faz:
-
-```sql
-JOIN employees.department_employee de ON de.department_id = d.id   -- sem filtro de vigência
-```
-
-O revisor não precisou adivinhar a regra de negócio. O contrato dizia, com todas as letras: **"vigente = `to_date = '9999-01-01'`. Para 'atual' ou 'ativo', filtre por isso."** Sem o filtro, cada pessoa é contada em **todos os departamentos por onde já passou**. Ele foi ao banco medir:
-
-| | Painel | Realidade |
-|---|---|---|
-| Pessoas lotadas | 229.450 | 207.114 |
-| Funcionários contados em 2+ departamentos | 13.349 | 0 |
-| Development | 68.392 | 61.386 |
-
-**+10,8%.** Os 22 mil fantasmas tinham nome: eram ex-integrantes de cada departamento.
-
-O mesmo contrato derrubou mais uma query. `employee_total_compensation.sql` soma `amount` para calcular quanto cada pessoa recebeu na carreira. Mas o contrato diz que `amount` é uma **taxa**, não um valor pago. Somar taxas de períodos de durações diferentes superestima o total em 3% a 6% nos três primeiros do ranking.
-
-E um último detalhe, que não é erro de SQL: a "série histórica 2000–2009" só tem dados até **2002-08-01**. O SQL está certo, mas o gráfico terá 3 pontos em vez de 10. O revisor não marcou isso como achado; deixou nas Notas, como aviso para a área de finanças.
-
-> **🔴 4 erros · 🟡 3 avisos · 🔵 1 info**, cada um com a linha, a evidência e o SQL corrigido.
-
-→ [examples/db_employees/results/review.md](../../examples/db_employees/results/review.md)
-
----
-
-## Capítulo 5: o que ficou para o humano
-
-Os agentes pararam exatamente onde deviam parar. O que sobrou é decisão de gente:
-
-- [ ] **Corrigir as 4 queries com erro.** O SQL corrigido está no `review.md`; quem aplica é o time.
-- [ ] **Decidir os 3 problemas conhecidos.** Os departamentos d008 a d010 estão vazios por erro de carga, ou foram extintos?
-- [ ] **Confirmar que `amount` é anual.** Se for, a regra de compensação muda.
-- [ ] **Preencher dono e SLA, e promover o contrato a `active`.** A partir daí, qualquer mudança passa pelo `contract-diff`, que diz quem quebra antes de quebrar.
-
----
+1. **Aprovar a correção da receita do painel**: uma linha, `AND de.to_date = '9999-01-01'` no join com `department_employee`. Depois disso, o `gold_build.py` recarrega o ouro.
+2. **Decidir o que é "funcionário ativo".** Pelo salário vigente são 240.124; pela lotação vigente, 207.114. A diferença são os 33.010 com salário e sem lotação, que nenhum dos dois painéis mostra. Isso pede uma definição de negócio, não um ajuste de SQL.
+3. **Decidir os departamentos vazios** (d008, d009, d010): dado que faltou na carga ou departamentos que não existem mais?
+4. **Decidir os três cadastros de teste** (ids 500000 a 500002): apagar na origem ou só excluir das análises.
+5. **Confirmar o significado de `salary.amount`** (taxa anual?) antes de qualquer número de "total pago".
+6. ~~Atualizar o número das lotações de um dia~~ (feito no contrato v0.2.0). Preencher dono e SLA, se quiser promovê-lo a `active`.
 
 ## Bastidores: como esta história foi produzida
 
-- **Nenhum agente sabia o resultado de antemão.** Cada banco teve um agente próprio, iniciado sem o contexto da conversa em que o projeto foi construído. Ele tinha só o [AGENTS.md](../../AGENTS.md), o [ROUTE.md](../../ROUTE.md), as skills e as ferramentas.
-- **As skills são Markdown, não código.** O que exige julgamento (ler uma query, entender uma regra de negócio) está em `.claude/skills/`. O que é objetivo (regras de SQL, compilar o contrato, bloquear escrita) virou código pequeno e testado: 97 testes no pytest.
-- **Nada foi escrito no banco.** Toda saída foi para `examples/<banco>/results/`.
+- **Skills usadas:** `db-connect` e `db-explore-schema` (catálogo), `contract-generate` (rascunho num arquivo temporário, validado no `check-jsonschema` e comparado com o contrato existente), `contract-check` (SQL do `contract_compile.py`, rodado na origem) e `sql-review` (`tools/sql_rules.py`, `EXPLAIN` das receitas no DuckDB e no PostgreSQL, e consultas de confirmação).
+- **Só leitura:** toda consulta passou por `tools/db.ps1`, com um usuário sem privilégio de escrita.
+- **Números conferidos duas vezes:** o total do painel (229.450) e o das lotações vigentes (207.114) foram medidos por dois caminhos: a própria query e uma contagem independente. Os 33.010 e os 22.336 também foram decompostos e somados de volta.
+- **Produtos:** [review.md](../../reports/db_employees/review.md), seção Origem de [check.md](../../reports/db_employees/check.md) e o contrato [contract.odcs.yaml](../../contracts/db_employees/contract.odcs.yaml), que não foi alterado.
 
-O mesmo processo rodou nos outros cinco bancos:
-
-| Banco | Contrato | Regras | Veredito | Revisão | O achado que mais pesou |
-|---|---|---|---|---|---|
-| **db_employees** | 5 tabelas | 16 | CUMPRE | 🔴 4 · 🟡 3 · 🔵 1 | headcount +10,8% sem filtro de vigência |
-| AdventureWorks2025 | 8 tabelas | 8 | CUMPRE | 🔴 3 · 🟡 1 · 🔵 2 | produto cartesiano de ~10 bilhões de linhas; receita com imposto e frete (+12,2%) |
-| pagila | 7 tabelas | 9 | CUMPRE | 🔴 1 · 🟡 2 · 🔵 4 | receita do cliente inflada pelo join 1:N; 91% dos pagamentos antes do aluguel |
-| StackOverflow2010 | 3 tabelas | 4 | CUMPRE | 🔴 2 · 🟡 2 · 🔵 1 | `WHERE` que anula o `LEFT JOIN`; sem varrer os 6,7 GB de `Posts` |
-| northwind | 6 tabelas | 15 | CUMPRE | 🔴 1 · 🟡 3 · 🔵 1 | produto cartesiano: 61.698 linhas em vez de 678 |
-| chinook | 6 tabelas | 5 | CUMPRE | 🔴 1 · 🟡 1 · 🔵 1 | receita por gênero 2,46× maior por causa das playlists |
-
-Todos os bancos **cumprem** seus contratos, e todos têm queries que **mentem** sobre eles. Essa é a lição da história inteira: **dado certo e resposta certa são coisas diferentes**. O contrato protege a primeira; o revisor, a segunda. E os dois só funcionam juntos porque um lê o que o outro escreveu.
-
-→ Continua em [Afinal, quantos funcionários a empresa tem?](historia-db_employees-2.md): a triagem dos problemas conhecidos e o analista que responde pelo contrato.
+**Continua em** [Afinal, quantos funcionários a empresa tem?](historia-db_employees-2.md)

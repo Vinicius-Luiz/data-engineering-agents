@@ -12,7 +12,7 @@ Confirma que o agente alcança o banco, com qual usuário e que privilégios ele
 Sempre via `tools/db.ps1`, que carrega o `.env` e recusa escrita:
 
 ```powershell
-powershell -NoProfile -File tools/db.ps1 -Engine <pg|mssql> [-Database <nome>] -Query "<SELECT ...>"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/db.ps1 -Engine <pg|mssql> [-Database <nome>] -Query "<SELECT ...>"
 ```
 
 Para consultas longas, grave num arquivo temporário e use `-File`. Saída: PostgreSQL em CSV, SQL Server separado por `|`.

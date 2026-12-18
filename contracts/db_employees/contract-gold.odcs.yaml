@@ -1,0 +1,405 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: db_employees-ouro
+version: 0.1.0
+name: db_employees - camada ouro (RH)
+status: draft
+description:
+  purpose: Tabelas de RH para consumo, geradas pelas queries de negócio do time (pipelines/gold/db_employees/), lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Cada tabela é gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho de cada receita: receita com defeito aparece como
+    regra falhando no contract-check.'
+  limitations: 'Herdado da origem: d008, d009 e d010 sem lotações; salary.from_date termina em 2002-08-01; 3 cadastros de teste (ids 500000-500002). employee_total_compensation
+    soma amount, que o contrato da origem diz não ser aditivo: não há reconciliação possível até o dono decidir o que é ''compensação total''.'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/db_employees/gold.*/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: active_engineers_headcount
+  physicalName: gold.active_engineers_headcount
+  physicalType: table
+  description: Engenheiros ativos (cargo de engenharia vigente) com a data de início no cargo.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/db_employees/active_engineers_headcount.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - headcount de engenheiros ativos (RH)
+  quality:
+  - id: active_engineers_headcount_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 100 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: active_engineers_headcount_grao_unico
+    name: Uma linha por id, title
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - id
+      - title
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: engenheiro_listado_esta_ativo
+    name: Todo engenheiro listado tem o cargo vigente
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.active_engineers_headcount g WHERE NOT EXISTS (SELECT 1 FROM employees.title t WHERE t.employee_id = g.id AND t.title
+      = g.title AND t.to_date = DATE '9999-01-01')
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Id do funcionário.
+  - name: funcionario
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Nome.
+  - name: title
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 2
+    description: Cargo.
+  - name: cargo_desde
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Início no cargo (title.from_date).
+- name: department_headcount_salary
+  physicalName: gold.department_headcount_salary
+  physicalType: table
+  description: Headcount e salário médio ATUAL por departamento (lotação e salário vigentes).
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/db_employees/department_headcount_salary.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - relatório de headcount por departamento (RH)
+  quality:
+  - id: department_headcount_salary_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 7 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: department_headcount_salary_grao_unico
+    name: Uma linha por departamento
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - departamento
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: headcount_atual_por_departamento
+    name: Headcount de cada departamento = lotações vigentes com salário vigente na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 7 (falha).'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.department_headcount_salary g WHERE g.total_funcionarios <> (SELECT COUNT(DISTINCT de.employee_id) FROM employees.department_employee
+      de JOIN employees.department d ON d.id = de.department_id JOIN employees.salary s ON s.employee_id = de.employee_id AND s.to_date = DATE '9999-01-01'
+      WHERE de.to_date = DATE '9999-01-01' AND d.dept_name = g.departamento)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: departamento
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome do departamento.
+  - name: total_funcionarios
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Funcionários com lotação vigente no departamento e salário vigente.
+  - name: salario_medio
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Média do salário vigente desses funcionários.
+- name: department_salary_benchmark
+  physicalName: gold.department_salary_benchmark
+  physicalType: table
+  description: 'Benchmark do salário vigente por departamento: média, mediana, mínimo e máximo de quem tem lotação vigente.'
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/db_employees/department_salary_benchmark.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - benchmark salarial por departamento (RH)
+  quality:
+  - id: department_salary_benchmark_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 7 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: department_salary_benchmark_grao_unico
+    name: Uma linha por departamento
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - departamento
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: media_atual_por_departamento
+    name: Média de cada departamento = média do salário vigente dos lotados na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.department_salary_benchmark g WHERE ABS(g.salario_medio - (SELECT AVG(s.amount) FROM employees.department_employee
+      de JOIN employees.department d ON d.id = de.department_id JOIN employees.salary s ON s.employee_id = de.employee_id AND s.to_date = DATE '9999-01-01'
+      WHERE de.to_date = DATE '9999-01-01' AND d.dept_name = g.departamento)) > 0.01
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: departamento
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome do departamento.
+  - name: total_funcionarios
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Funcionários com lotação e salário vigentes.
+  - name: salario_medio
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Média do salário vigente.
+  - name: mediana
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Mediana do salário vigente.
+  - name: salario_minimo
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Menor salário vigente.
+  - name: salario_maximo
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Maior salário vigente.
+- name: employee_total_compensation
+  physicalName: gold.employee_total_compensation
+  physicalType: table
+  description: Compensação total por funcionário, para auditoria.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/db_employees/employee_total_compensation.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - auditoria de compensação (RH)
+  quality:
+  - id: employee_total_compensation_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 20 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: employee_total_compensation_grao_unico
+    name: Uma linha por id
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - id
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  properties:
+  - name: id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Id do funcionário.
+  - name: funcionario
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Nome.
+  - name: hire_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Data de contratação.
+  - name: compensacao_total
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'SUM(amount) de todos os períodos (amount não é aditivo: ver limitations).'
+- name: salary_full_extract
+  physicalName: gold.salary_full_extract
+  physicalType: table
+  description: Extração completa da tabela de salários para a carga noturna do DW.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/db_employees/salary_full_extract.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - carga noturna do DW
+  quality:
+  - id: salary_full_extract_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 2844047 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: salary_full_extract_grao_unico
+    name: Uma linha por employee_id, from_date
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - employee_id
+      - from_date
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: extracao_completa
+    name: Mesmo número de linhas da prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT ABS((SELECT COUNT(*) FROM gold.salary_full_extract) - (SELECT COUNT(*) FROM employees.salary))
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: employee_id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Id do funcionário.
+  - name: amount
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Salário do período.
+  - name: from_date
+    logicalType: date
+    physicalType: date
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 2
+    description: Início do período.
+  - name: to_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Fim do período (9999-01-01 = vigente).
+- name: salary_trend_2000_2009
+  physicalName: gold.salary_trend_2000_2009
+  physicalType: table
+  description: Evolução anual do salário de 2000 a 2009, por ano de início do período.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/db_employees/salary_trend_2000_2009.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - modelo de projeção salarial (financeiro)
+  quality:
+  - id: salary_trend_2000_2009_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 3 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: salary_trend_2000_2009_grao_unico
+    name: Uma linha por ano
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - ano
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: reajustes_por_ano
+    name: Funcionários de cada ano = os da prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.salary_trend_2000_2009 g WHERE g.funcionarios_com_reajuste <> (SELECT COUNT(DISTINCT employee_id) FROM employees.salary
+      WHERE EXTRACT(YEAR FROM from_date) = g.ano)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: ano
+    logicalType: integer
+    physicalType: integer
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Ano de from_date.
+  - name: funcionarios_com_reajuste
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Funcionários com período iniciado no ano.
+  - name: salario_medio
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Média de amount.
+  - name: mediana
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Mediana de amount.
+  - name: salario_minimo
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Menor amount.
+  - name: salario_maximo
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Maior amount.

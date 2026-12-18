@@ -41,6 +41,7 @@ FROM <tabela> WHERE <violação> GROUP BY YEAR(<data>) ORDER BY 1;
 | As violações continuam a distribuição normal (cauda, fim da janela, crescimento gradual) e não há outro defeito nelas | **REGRA**: o dado é legítimo, a regra é estrita demais | desconto acima do limite em pedidos de clientes atacadistas, todos os anos |
 | As violações caem **fora da janela** dos dados, em ids ou datas isoladas, ou também faltam em outras tabelas | **DADO**: carga parcial, inserção manual, registro de teste | pedidos com data no futuro e sem itens |
 | Um bloco inteiro (uma categoria, um período) some em **todas** as tabelas que dependem dele | **DADO**: a carga perdeu um pedaço | uma loja sem vendas, estoque nem funcionários |
+| No lake, a falha nasce numa camada e não existe na anterior (o `contract-check` diz "só na bronze", "só na prata" ou uma reconciliação do ouro falha) | **DADO**, causado pelo job daquela camada: a carga, a limpeza do `docs/padrao-lake.md` ou a receita do ouro. O próximo passo é corrigir o job em `pipelines/`; o dado de origem está certo | total do ouro menor que o da prata porque a receita filtra um período que o contrato do ouro não promete |
 | Drift de coluna, tipo, nulidade ou chave | **SCHEMA**: o banco mudou, ou o contrato estava errado | coluna removida |
 | A própria regra tem defeito: não é determinística (ex.: `LAG` com empate na ordem), ou mede outra coisa além do que o nome diz | **REGRA**: corrija a regra antes de julgar o dado | regra de sobreposição que conta casos diferentes conforme o desempate |
 | A evidência não separa as hipóteses | **INDEFINIDO** | — |
@@ -51,7 +52,7 @@ Confirme a hipótese com **uma consulta cruzada** (ex.: "as linhas que violam t�
 
 ## 4. Meça o impacto
 
-Para cada consumidor em `consumidoPor` da tabela, abra o `.sql` (`examples/<banco>/*.sql`) e responda:
+Para cada consumidor em `consumidoPor` da tabela, abra o `.sql` (`pipelines/gold/<banco>/*.sql`) e responda:
 - **lê** as linhas ou a coluna com problema? Uma query que filtra o vigente (`to_date = '9999-01-01'`) não é afetada por um problema só em períodos antigos;
 - se lê, **quanto** muda o resultado (meça com uma consulta barata quando puder: "o total muda de X para Y").
 
@@ -76,7 +77,7 @@ Escreva "**não afetado**" só para quem não lê as linhas. Se a causa é REGRA
 
 ## Saída
 
-Responda **na conversa**. Se o usuário pedir para salvar, grave em `examples/<banco>/results/triage.md`.
+Responda **na conversa**. Se o usuário pedir para salvar, grave em `reports/<banco>/triage.md`.
 
 ```markdown
 # Triagem: <banco> · <data> · contrato v<version>

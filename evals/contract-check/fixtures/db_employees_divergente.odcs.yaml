@@ -9,7 +9,7 @@ description:
     Dados históricos de RH (schema employees): cadastro de funcionários e o histórico de
     departamento, cargo e salário, cada um como períodos de vigência.
   usage: >-
-    Lido pelas queries de examples/db_employees/ (headcount, benchmark salarial, compensação,
+    Lido pelas queries de pipelines/gold/db_employees/ (headcount, benchmark salarial, compensação,
     série histórica e a extração noturna de salary para o data warehouse).
   limitations: >-
     Modelo TEMPORAL: department_employee, title e salary guardam períodos (from_date, to_date).
@@ -31,9 +31,9 @@ schema:
     customProperties:
       - property: consumidoPor
         value:
-          - examples/db_employees/active_engineers_headcount.sql
-          - examples/db_employees/department_headcount_salary.sql
-          - examples/db_employees/employee_total_compensation.sql
+          - pipelines/gold/db_employees/active_engineers_headcount.sql
+          - pipelines/gold/db_employees/department_headcount_salary.sql
+          - pipelines/gold/db_employees/employee_total_compensation.sql
     quality:
       - id: employee_nao_vazia
         name: Tabela de funcionários não vazia
@@ -104,8 +104,8 @@ schema:
     customProperties:
       - property: consumidoPor
         value:
-          - examples/db_employees/department_headcount_salary.sql
-          - examples/db_employees/department_salary_benchmark.sql
+          - pipelines/gold/db_employees/department_headcount_salary.sql
+          - pipelines/gold/db_employees/department_salary_benchmark.sql
     properties:
       - name: id
         logicalType: string
@@ -124,8 +124,8 @@ schema:
     customProperties:
       - property: consumidoPor
         value:
-          - examples/db_employees/department_headcount_salary.sql
-          - examples/db_employees/department_salary_benchmark.sql
+          - pipelines/gold/db_employees/department_headcount_salary.sql
+          - pipelines/gold/db_employees/department_salary_benchmark.sql
     quality:
       - id: lotacao_vigente_unica
         name: No máximo um departamento vigente por funcionário
@@ -181,7 +181,7 @@ schema:
     customProperties:
       - property: consumidoPor
         value:
-          - examples/db_employees/active_engineers_headcount.sql
+          - pipelines/gold/db_employees/active_engineers_headcount.sql
     quality:
       - id: cargo_vigente_unico
         name: No máximo um cargo vigente por funcionário
@@ -240,11 +240,11 @@ schema:
     customProperties:
       - property: consumidoPor
         value:
-          - examples/db_employees/department_headcount_salary.sql
-          - examples/db_employees/department_salary_benchmark.sql
-          - examples/db_employees/employee_total_compensation.sql
-          - examples/db_employees/salary_full_extract.sql
-          - examples/db_employees/salary_trend_2000_2009.sql
+          - pipelines/gold/db_employees/department_headcount_salary.sql
+          - pipelines/gold/db_employees/department_salary_benchmark.sql
+          - pipelines/gold/db_employees/employee_total_compensation.sql
+          - pipelines/gold/db_employees/salary_full_extract.sql
+          - pipelines/gold/db_employees/salary_trend_2000_2009.sql
     quality:
       - id: salary_nao_vazia
         name: Tabela de salários não vazia

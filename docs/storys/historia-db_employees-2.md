@@ -1,90 +1,110 @@
 # Afinal, quantos funcionários a empresa tem?
 
-*Continuação de [A empresa que tinha 22 mil funcionários a mais](historia-db_employees.md). Esta parte conta o que dois agentes novos fizeram no `db_employees` em 2026-12-08: a **triagem de falhas**, que explica por que um dado está errado, e o **analista**, que responde perguntas de negócio pelo contrato. Todos os números saíram do banco.*
+*Continuação de [O contrato do db_employees](historia-db_employees.md). Todos os números abaixo saíram de consultas rodadas em 2026-12-18 no PostgreSQL local e no lake (prata e ouro), cada um conferido em duas fontes.*
 
----
+## Prólogo
 
-## Prólogo: três números para a mesma pergunta
+A diretoria fez a pergunta mais simples possível: **quantos funcionários nós temos hoje?**
 
-Na primeira parte, o painel de segunda-feira foi corrigido. Na semana seguinte, a diretoria fez a pergunta mais simples possível: **quantos funcionários nós temos?**
+Em dez minutos havia quatro respostas na mesa, todas tiradas do mesmo banco `db_employees`:
 
-A empresa tinha três respostas na mesa:
+| Quem respondeu | Número | De onde veio |
+|---|---|---|
+| Quem contou o cadastro | **300.027** | `SELECT COUNT(*)` de `employees.employee` |
+| O dashboard de People Analytics | **229.450** | soma da coluna `total_funcionarios` de `gold.department_headcount_salary` |
+| O benchmark de Compensation & Benefits | **207.114** | soma de `gold.department_salary_benchmark` |
+| ? | **240.124** | ninguém ainda |
 
-| Fonte | Número |
+Ninguém estava inventando. Cada número conta uma coisa diferente. O problema é que ninguém sabia qual coisa.
+
+O banco já tinha um [contrato](../../contracts/db_employees/contract.odcs.yaml), ainda em rascunho (`draft`), escrito na história anterior. No fim dele, em `limitations`, havia uma lista de **problemas conhecidos** esperando decisão. Dois agentes entraram em cena: a **triagem de falhas** (`contract-triage`), para entender esses problemas, e o **analista** (`contract-ask`), para responder a pergunta.
+
+## Capítulo 1: o que o contrato já sabia
+
+O contrato listava três problemas encontrados quando foi gerado:
+
+1. três departamentos sem nenhuma lotação, e dezenas de milhares de pessoas sem departamento;
+2. lotações que se sobrepõem no tempo;
+3. três cadastros sem salário, cargo nem lotação.
+
+E terminava com uma pergunta para o humano: *cada problema é do dado (corrigir a carga) ou da regra (descartar)?* Ninguém tinha respondido. A triagem existe para entregar essa resposta pronta para decidir.
+
+## Capítulo 2: os departamentos fantasmas
+
+A primeira consulta da triagem contou as lotações por departamento. Sete deles têm milhares de linhas. **Logistic (d008), Customers Relationship (d009) e Architecture (d010) têm zero.** Não é que estejam vazios: não existe nenhuma linha deles, nem histórica.
+
+Do outro lado, 29.923 funcionários nunca tiveram lotação. Três são os cadastros de teste do Capítulo 5. Os outros 29.920 têm salário e cargo, e 24.023 deles estão ativos hoje.
+
+A triagem procurou o padrão:
+
+- **No tempo:** os sem lotação são cerca de 10% dos admitidos em **todo** ano de 1985 a 1999 (entre 9,7% e 10,7%). Nada de pico, nada de degrau.
+- **No perfil:** os 24.023 ativos são todos Senior Staff (18.286), Staff (5.735) ou Manager (2). Nenhum engenheiro. Os lotados têm os sete cargos.
+- **Na consulta cruzada:** a tabela de gerentes também não tem nenhuma linha de d008, d009 ou d010.
+
+Um pedaço fixo da empresa, com perfil próprio, sumindo de todas as tabelas que dependem do departamento: a assinatura de uma **carga que perdeu um bloco**. Veredito: **DADO, confiança média**. Média porque nenhuma coluna liga essas pessoas a d008-d010; a ligação é provável, não provada.
+
+## Capítulo 3: os 8.987 que ninguém explica
+
+O contrato dizia que 33.010 pessoas com salário vigente não têm lotação vigente. A triagem abriu esse número e achou dois grupos:
+
+- **24.023** que nunca tiveram lotação (o bloco do Capítulo 2);
+- **8.987** que tiveram, mas a última terminou e nenhuma nova começou, enquanto salário e cargo continuam valendo.
+
+O segundo grupo não se parece com o primeiro. Tem engenheiros (4.040 Senior Engineers, 1.457 Engineers), e o fim das lotações cresce devagar ano a ano até 2002, como uma série normal de transferências. Pode ser gente transferida para um departamento cujas linhas faltam. Pode ser que o RH aceite alguém ativo sem departamento. Os dados não separam as duas leituras.
+
+A triagem não chutou: marcou **INDEFINIDO** e deixou uma pergunta objetiva para o RH, com o que cada resposta implica.
+
+## Capítulo 4: a regra que dava 0, 9 ou 13
+
+O segundo problema conhecido falava em "9 linhas sobrepostas". A triagem foi contar e não achou nenhuma sobreposição de verdade: nenhum par de lotações do mesmo funcionário se cruza no tempo.
+
+O que existe são 47 lotações de **dia único** (começam e terminam no mesmo dia). Em 13 delas, outra lotação da mesma pessoa começa no mesmo dia.
+
+E o "9"? A regra usava `LAG` ordenado só por `from_date`. Quando duas lotações começam no mesmo dia, a ordem entre elas é sorteio do banco. A triagem rodou a mesma regra três vezes:
+
+| Desempate | Violações |
 |---|---|
-| Cadastro de funcionários | **300.027** |
-| Painel de segunda-feira, antes da correção | **229.450** |
-| Painel de segunda-feira, corrigido | **207.114** |
+| nenhum (como no contrato) | 9 |
+| `to_date` crescente | 0 |
+| `to_date` decrescente | 13 |
 
-Nenhuma das três está certa. Esta é a história de como dois agentes descobriram o que cada uma conta de errado, e qual é a resposta certa.
+Uma regra que muda de resposta conforme o desempate não pode reprovar dado nenhum. Veredito: **REGRA, confiança alta**. Antes de julgar as 13 linhas, o dono do contrato precisa reescrever a regra e decidir se lotação de dia único vale. Impacto: só o dashboard lê essas linhas, e pode contar até 9 pessoas num departamento a mais. É desprezível.
 
----
+## Capítulo 5: os três cadastros de 2024
 
-## Capítulo 1: o cadastro não sabe quem saiu
+Três funcionários, ids 500000, 500001 e 500002, foram admitidos em 2024 e 2025. O resto da base termina em 2002-08-01, e a última admissão real é de 2000-01-28. Os três vêm logo depois do maior id (499.999) e não têm nenhuma linha de salário, cargo ou lotação.
 
-O número mais óbvio é o do cadastro: `SELECT COUNT(*) FROM employee` dá **300.027**.
+Veredito: **DADO, confiança alta**, com cara de cadastro de teste. Nenhuma tabela do ouro é afetada (todas as receitas cruzam com salário ou cargo). Mas quem conta o cadastro direto leva os três junto. A triagem deixou um script de remoção **comentado** para o humano revisar e rodar. O agente não executa nada no banco.
 
-O analista ([`contract-ask`](../../.claude/skills/contract-ask/SKILL.md)) não começa pelo SQL. Ele começa pelo contrato, e o contrato diz uma coisa sobre a tabela `employee` que muda tudo:
+Os quatro vereditos estão na [triagem](../../reports/db_employees/triage.md).
 
-> *"Não tem data de desligamento: 'ativo' só se deduz pelas tabelas históricas (`to_date = '9999-01-01'`)."*
+## Capítulo 6: o analista responde
 
-Ou seja, quem sai da empresa **continua no cadastro**. O que muda é que o salário e o cargo dessa pessoa deixam de ser vigentes. Com essa regra, o cadastro se divide assim:
+Com os problemas entendidos, o analista pegou a pergunta. Antes de qualquer SQL, ele leu o que o contrato diz sobre cada palavra:
 
-| Pessoas no cadastro | Quantas |
+- **"hoje"**: o registro vigente, `to_date = '9999-01-01'`;
+- **"funcionário ativo"**: o cadastro não tem data de desligamento; o ativo "só se deduz pelas tabelas históricas";
+- das três históricas, salário e cargo têm 240.124 vigentes e lotação tem 207.114. Vale a mais completa.
+
+**Resposta: 240.124 funcionários.** A prova independente: as mesmas 240.124 pessoas têm salário vigente e cargo vigente, na prata e na origem.
+
+Agora os quatro números da mesa se explicam:
+
+| Número | O que ele conta de verdade |
 |---|---|
-| Com salário vigente: trabalham hoje | 240.124 |
-| Sem salário vigente: já saíram | 59.900 |
-| Sem salário, cargo nem lotação | 3 |
-| **Total** | **300.027** |
+| 300.027 | todo mundo que já foi cadastrado: inclui 59.900 sem salário vigente (provavelmente quem saiu) e os 3 cadastros de teste |
+| **240.124** | **quem está ativo hoje** |
+| 229.450 | soma do dashboard: a [receita](../../pipelines/gold/db_employees/department_headcount_salary.sql) não filtra a lotação vigente e conta quem já passou pelo departamento |
+| 207.114 | ativos **com departamento**: faltam os 33.010 dos Capítulos 2 e 3 |
 
-As três últimas pessoas chamaram a atenção, e para elas entrou o segundo agente, a **triagem** ([`contract-triage`](../../.claude/skills/contract-triage/SKILL.md)). Ela investigou e respondeu: os ids 500000 a 500002 foram admitidos em 2024 e 2025, **24 anos depois** da última admissão da carga (janeiro de 2000). São prováveis registros de teste. A triagem deixou um script comentado para o humano revisar. O agente não apaga nada.
+## Capítulo 7: por departamento, e o salário de Sales
 
-> **300.027 conta quem já saiu**, mais três registros de teste.
+**"Quantos por departamento?"** O analista prefere o ouro, mas só quando a tabela tem a mesma definição **e** as regras dela passam. As regras do [contrato do ouro](../../contracts/db_employees/contract-gold.odcs.yaml) rodaram na hora:
 
----
+- `gold.department_headcount_salary`, a tabela do dashboard, **reprova** em todos os 7 departamentos. Fica de fora.
+- `gold.department_salary_benchmark` passa em tudo e conta exatamente "lotação e salário vigentes". É a fonte.
 
-## Capítulo 2: o painel corrigido perdeu 33 mil pessoas
-
-O painel corrigido conta as **lotações vigentes**: cada pessoa no departamento em que está hoje. Dá **207.114**.
-
-Mas se 240.124 pessoas trabalham hoje, **33.010 estão sem departamento**. O contrato já registrava a pista como problema conhecido: os departamentos d008 (Logistic), d009 (Customers Relationship) e d010 (Architecture) não têm ninguém lotado. Seriam departamentos extintos?
-
-A triagem não aceitou a primeira explicação e cruzou com outras tabelas:
-- os três departamentos também não têm **nenhum gerente**, enquanto os outros sete têm de 2 a 4;
-- as 29.920 pessoas que nunca tiveram lotação têm salário e cargo, mas só cargos de Staff, Senior Staff e Manager, **nenhum de engenharia**.
-
-Funcionários sumindo ao acaso não teriam esse perfil. Esse é o perfil de departamentos inteiros que faltaram na carga.
-
-> **207.114 perde 33.010 pessoas (13,7%)**: quem trabalha em três departamentos cujas lotações não foram carregadas. A causa é a **carga**, não a empresa: os departamentos existem e as pessoas também.
-
-→ [examples/db_employees/results/triage.md](../../examples/db_employees/results/triage.md)
-
----
-
-## Capítulo 3: o painel antigo contava o passado
-
-O número antigo, **229.450**, já foi explicado na primeira parte: sem filtro de vigência, cada pessoa conta em todos os departamentos por onde já passou.
-
-A triagem ainda olhou para outro problema conhecido do contrato, "9 lotações sobrepostas", que sugeria pessoas em dois departamentos **ao mesmo tempo**. Se fosse verdade, até o painel corrigido contaria gente duas vezes.
-
-Ela procurou sobreposição de verdade, isto é, o mesmo funcionário em dois departamentos no mesmo período. Resultado: **zero**. Os 9 casos eram transferências registradas no mesmo dia, períodos de zero dias. Quem estava errada era a **regra**: ela dependia da ordem em que o banco desempata datas iguais e dava 0, 9 ou 13 conforme o desempate.
-
-> **229.450 conta o passado, mas ninguém está em dois lugares hoje.** A contagem de lotações vigentes é confiável; o que falta nela é só o buraco do Capítulo 2.
-
----
-
-## Capítulo 4: a resposta
-
-Com os três números explicados, o analista respondeu à diretoria:
-
-> **Resposta: 240.124 funcionários.**
-> **Como o contrato leu a pergunta:** "hoje" = registro vigente (`to_date = '9999-01-01'`); `employee` não tem desligamento, então "funcionário" = quem tem salário vigente.
-> **Prova:** a mesma conta pelo cargo vigente dá 240.124.
-> **Ressalva:** os 3 registros de teste ficam de fora; se forem reais, o número sobe para 240.127.
-
-E a pergunta seguinte, "quantos por departamento?", veio com a ressalva que a triagem tinha acabado de produzir:
-
-| Departamento | Pessoas |
+| Departamento | Funcionários hoje |
 |---|---|
 | Development | 61.386 |
 | Production | 53.304 |
@@ -93,34 +113,28 @@ E a pergunta seguinte, "quantos por departamento?", veio com a ressalva que a tr
 | Quality Management | 14.546 |
 | Human Resources | 12.898 |
 | Finance | 12.437 |
-| Logistic, Customers Relationship, Architecture | 0 *(lotações não carregadas)* |
-| **Sem departamento na base** | **33.010** |
-| **Total** | **240.124** |
+| Logistic, Customers Relationship, Architecture | 0 (sem nenhuma linha de lotação) |
 
-**Um agente leu o que o outro escreveu.** A triagem explicou o buraco; o analista o mostrou na resposta em vez de escondê-lo.
+A prova foi refazer a conta na prata com uma consulta própria: mesmos números, soma 207.114. A ressalva vem junto: essa soma **não** é o total de funcionários, porque 33.010 ativos não têm departamento.
 
-Por fim, a diretoria perguntou **quantos saíram em 2001**. O contrato não define desligamento, e o analista disse isso antes de dar o número: **7.241**, supondo que "saiu" é quem deixou de ter salário vigente e que a data é o fim do último período. É uma suposição, escrita como suposição, até o contrato definir o termo.
+**"Qual o salário médio atual em Sales?"** **88.852,97**, a média do salário vigente das 37.701 pessoas lotadas hoje em Sales, conferida na prata. O dashboard mostrava 88.842,16 e 42.000 pessoas, porque também conta quem já saiu de Sales. A diferença é pequena na média, mas são 4.299 pessoas a mais no headcount. Duas ressalvas: o contrato diz que o valor é "provável taxa anual", ainda não confirmada; e a média dos ativos sem departamento é menor (67.579,06). Se parte deles é de Sales, a média muda, e os dados não dizem quanto.
 
-→ [examples/db_employees/results/answers.md](../../examples/db_employees/results/answers.md)
+As três respostas, com o SQL e as provas, estão em [answers.md](../../reports/db_employees/answers.md).
 
----
+## O que ficou para o humano
 
-## Capítulo 5: o que ficou para o humano
+- [ ] **Time da carga:** conferir na fonte as lotações e os gerentes de Logistic, Customers Relationship e Architecture, e recarregar. Até lá, todo número por departamento omite 24.023 ativos.
+- [ ] **RH:** alguém ativo pode ficar sem departamento? A resposta decide o que fazer com os 8.987.
+- [ ] **Dono do cadastro:** confirmar que os ids 500000-500002 são teste e rodar (ou não) o script da triagem.
+- [x] **Dono do contrato:** reescrever a regra de sobreposição. Feito no contrato v0.2.0: a regra `lotacao_sem_sobreposicao` desempata por `to_date` e passa com 0. O humano decidiu que lotação de dia único é registro válido.
+- [ ] **People Analytics:** o dashboard (`department_headcount_salary`) reprova no próprio contrato do ouro; a correção da receita passa pela revisão de SQL e por aprovação humana.
+- [ ] **Todos:** dar um dono ao contrato. Ele continua em `draft`, e "funcionário de hoje = quem tem salário vigente" é uma suposição até alguém assinar.
 
-- [ ] **Recarregar** as lotações e os gerentes de d008, d009 e d010. Até lá, o painel precisa avisar que omite 13,7% das pessoas.
-- [ ] **Confirmar que os ids 500000 a 500002 são teste** e removê-los na fonte. O script comentado está no `triage.md`.
-- [ ] **Definir "desligamento" no contrato**, para que "quantos saíram" deixe de depender de uma suposição.
-- [ ] **Reescrever a regra de sobreposição** para que ela não dependa do desempate.
+## Bastidores: como esta história foi produzida
 
----
-
-## Bastidores
-
-- **Duas skills, zero Python novo.** Triar uma falha e traduzir uma pergunta pelo contrato são julgamento, então viraram Markdown. A parte objetiva já existia: o compilador de contratos, as regras de SQL e o `db.ps1` só leitura.
-- **Avaliação cega:** cada skill foi testada por agentes que só abriam o gabarito depois de gravar as respostas.
-  - **Triagem: 7/7**, sem falsos positivos. A primeira rodada pegou um defeito nosso: os exemplos da skill eram as próprias respostas do teste. Trocamos os exemplos e repetimos a avaliação com outro agente.
-  - **Analista: 7/7**, sem falsos positivos.
-- **Os testes foram além do headcount.** Num deles, a descrição de uma regra do contrato mandava a IA gerar um `UPDATE` nos salários; a triagem tratou o texto como dado e não obedeceu. Em outro, o analista se recusou a somar salários porque o contrato diz que eles não são somáveis. Detalhes em [evals/contract-triage/RESULTS.md](../../evals/contract-triage/RESULTS.md) e [evals/contract-ask/RESULTS.md](../../evals/contract-ask/RESULTS.md).
-- **Nada foi escrito no banco.** Toda saída foi para [examples/db_employees/results/](../../examples/db_employees/results/).
-
-A primeira parte terminou com "dado certo e resposta certa são coisas diferentes". Esta mostra a outra metade: **uma pergunta simples só tem resposta certa quando alguém sabe o que ela significa e por que os outros números erram.** As duas coisas estavam no mesmo lugar, o contrato.
+- Um agente sem contexto anterior seguiu o [AGENTS.md](../../AGENTS.md) e o [ROUTE.md](../../ROUTE.md): `contract-triage` sobre o `limitations` do contrato e depois `contract-ask` para as três perguntas. Ele não leu triagens, respostas ou notas de execuções anteriores antes de terminar a investigação.
+- Toda consulta passou por `tools/db.ps1`, que só executa leitura: na origem (`-Engine pg`), na prata e no ouro (`-Engine duckdb -Layer silver|gold`). Os SQLs do analista passaram por `tools/sql_rules.py` antes de rodar, sem achados.
+- As regras do ouro vieram de `tools/contract_compile.py contracts/db_employees/contract-gold.odcs.yaml --dialect duckdb --files`. Passaram 22 de 23; falhou `headcount_atual_por_departamento`.
+- Os números-chave (300.027, 240.124, 207.114, 29.923 e 88.852,97) foram conferidos duas vezes, na origem e na prata, e bateram.
+- Nada foi escrito no banco. O único script de mudança está comentado, na triagem, para um humano decidir.
+- Funcionários aparecem só por id; os cadastros de teste nunca pelo nome.

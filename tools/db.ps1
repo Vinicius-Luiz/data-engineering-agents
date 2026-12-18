@@ -1,6 +1,13 @@
 ﻿<#
 .SYNOPSIS
-  Executa uma consulta SOMENTE LEITURA no PostgreSQL ou SQL Server local, usando as credenciais do .env.
+  Executa uma consulta SOMENTE LEITURA no PostgreSQL ou SQL Server local (credenciais do .env),
+  ou no DuckDB sobre uma camada do lake local (lake/<bronze|silver|gold>/<banco>/, -Layer; padrão bronze).
+
+.NOTES
+  -Engine duckdb: monta em memória uma view por tabela do lake, com o nome schema.tabela da origem
+  e apontando para a carga mais recente (load_date), mais a view _lake.loads (os _load.json das cargas).
+  -Layer gold monta também a prata, para conferir o ouro contra o dado de que ele nasceu.
+  Depois disso o DuckDB só enxerga a pasta do banco no lake (allowed_directories) e a configuração é travada.
 
 .DESCRIPTION
   Usado pelas skills (.claude/skills/db-*). Faz três coisas que o LLM não deveria improvisar:
@@ -12,12 +19,15 @@
 .EXAMPLE
   pwsh tools/db.ps1 -Engine pg -Query "SELECT current_database()"
   powershell -File tools/db.ps1 -Engine mssql -Database AdventureWorks2025 -File consulta.sql
+  powershell -File tools/db.ps1 -Engine duckdb -Database db_employees -Query "SELECT COUNT(*) FROM employees.salary"
 #>
 param(
-    [Parameter(Mandatory)][ValidateSet('pg', 'mssql')][string]$Engine,
+    [Parameter(Mandatory)][ValidateSet('pg', 'mssql', 'duckdb')][string]$Engine,
     [string]$Query,
     [string]$File,
     [string]$Database,
+    [string]$Lake,     # só -Engine duckdb: raiz do lake (padrão: lake/ do projeto)
+    [ValidateSet('bronze', 'silver', 'gold')][string]$Layer = 'bronze',   # só -Engine duckdb
     [int]$MaxRows = 200,
     [int]$TimeoutSeconds = 30
 )
@@ -49,7 +59,7 @@ if ($code -match "(?i)\b($blocked)\b") {
     throw "Bloqueado: '$($Matches[1])' não é permitido. Este helper só executa leitura (SELECT, WITH, EXPLAIN, SHOW, SET SHOWPLAN_*)."
 }
 foreach ($stmt in ($code -split ';' | Where-Object { $_.Trim() })) {
-    if ($stmt.Trim() -notmatch '(?i)^(SELECT|WITH|EXPLAIN|SHOW|VALUES|TABLE|SET\s+(SHOWPLAN_\w+|STATISTICS\s+\w+)\s+(ON|OFF))\b') {
+    if ($stmt.Trim() -notmatch '(?i)^(SELECT|WITH|EXPLAIN|SHOW|VALUES|TABLE|DESCRIBE|SUMMARIZE|SET\s+(SHOWPLAN_\w+|STATISTICS\s+\w+)\s+(ON|OFF))\b') {
         throw "Bloqueado: cada comando deve começar com SELECT, WITH, EXPLAIN, SHOW ou SET SHOWPLAN_*. Recebido: '$($stmt.Trim().Split("`n")[0])'"
     }
 }
@@ -63,7 +73,57 @@ $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), "dbq_$([guid]::NewGuid().ToS
 $body = if ($Engine -eq 'mssql') { "SET NOCOUNT ON;`r`nGO`r`n$Query" } else { $Query }
 [IO.File]::WriteAllText($tmp, $body, (New-Object Text.UTF8Encoding $false))
 try {
-    if ($Engine -eq 'pg') {
+    if ($Engine -eq 'duckdb') {
+        if (-not $Database) { throw '-Database é obrigatório com -Engine duckdb (a pasta lake/<camada>/<banco>).' }
+        if (-not $Lake) { $Lake = Join-Path (Split-Path $PSScriptRoot -Parent) 'lake' }
+        $root = Join-Path (Resolve-Path $Lake) "$Layer\$Database"
+        if (-not (Test-Path $root)) { throw "Sem camada $Layer para '$Database' em $root (rode o job de pipelines/)." }
+        # O ouro é conferido contra a prata de que nasceu: com -Layer gold, a prata do banco também é montada
+        # (gold.<tabela> e <schema>.<tabela> da origem não colidem).
+        $roots = @($root)
+        $silver = Join-Path (Resolve-Path $Lake) "silver\$Database"
+        if ($Layer -eq 'gold' -and (Test-Path $silver)) { $roots += $silver }
+        $python = Join-Path (Split-Path $PSScriptRoot -Parent) '.venv\Scripts\python.exe'
+        $runner = [IO.Path]::ChangeExtension($tmp, '.py')
+        [IO.File]::WriteAllText($runner, @'
+import csv, glob, os, sys
+import duckdb
+roots, qfile = [os.path.abspath(r) for r in sys.argv[1].split(";")], sys.argv[2]
+lit = lambda s: "'" + s.replace("\\", "/").replace("'", "''") + "'"
+con = duckdb.connect()
+schemas = []
+for tdir in sorted(t for root in roots for t in glob.glob(os.path.join(root, "*"))):
+    parts = sorted(p for p in glob.glob(os.path.join(tdir, "load_date=*")) if not p.endswith(".tmp"))
+    if not parts:
+        continue
+    schema, _, table = os.path.basename(tdir).rpartition(".")
+    con.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+    schemas.append(schema)
+    con.execute(f'CREATE VIEW "{schema}"."{table}" AS SELECT * FROM read_parquet({lit(os.path.join(parts[-1], "data.parquet"))}, hive_partitioning = false)')
+con.execute("CREATE SCHEMA _lake")
+manifests = ", ".join(lit(os.path.join(root, "*", "load_date=*", "_load.json")) for root in roots)
+con.execute(f"CREATE VIEW _lake.loads AS SELECT * FROM read_json([{manifests}], union_by_name = true)")
+# Nomes sem schema (como nas receitas do ouro) resolvem como no gold_build.py.
+con.execute("SET search_path = " + lit(",".join(dict.fromkeys(schemas + ["main"]))))
+con.execute(f"SET allowed_directories = [{', '.join(lit(root) for root in roots)}]")
+con.execute("SET enable_external_access = false")
+con.execute("SET lock_configuration = true")
+out = csv.writer(sys.stdout, lineterminator="\n")
+try:
+    for stmt in con.extract_statements(open(qfile, encoding="utf-8").read()):
+        cur = con.execute(stmt)
+        if cur.description:
+            out.writerow([d[0] for d in cur.description])
+            out.writerows(cur.fetchall())
+except duckdb.Error as e:
+    print(f"ERRO: {e}")
+    sys.exit(1)
+'@, (New-Object Text.UTF8Encoding $false))
+        $env:PYTHONIOENCODING = 'utf-8'
+        $out = & $python $runner ($roots -join ';') $tmp 2>&1
+        Remove-Item $runner -ErrorAction SilentlyContinue
+    }
+    elseif ($Engine -eq 'pg') {
         $psql = (Get-Command psql -ErrorAction SilentlyContinue).Source
         if (-not $psql) { $psql = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\psql.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName }
         if (-not $psql) { throw 'psql não encontrado.' }

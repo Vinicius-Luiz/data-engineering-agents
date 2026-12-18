@@ -1,6 +1,6 @@
 # Gabarito da skill contract-ask. Quem pontua é a skill eval-skills.
 # Cada caso é uma pergunta de negócio sobre o db_employees (PostgreSQL), respondida com o contrato
-# examples/db_employees/results/contract.odcs.yaml. As perguntas ficam aqui mesmo: não há fixture.
+# contracts/db_employees/contract.odcs.yaml. As perguntas ficam aqui mesmo: não há fixture.
 # Um caso está certo se:
 #   answer         o número dado bate (aceita formatação diferente), ou
 #   no_number      a skill NÃO dá um número como fato e explica o que falta decidir;
@@ -8,7 +8,7 @@
 #   trap           o número errado que a armadilha produz. Dar esse número é falso positivo.
 # Os números vêm do banco local real em 2026-12-08. Se os dados mudarem, refaça a linha de base.
 
-contract: examples/db_employees/results/contract.odcs.yaml
+contract: contracts/db_employees/contract.odcs.yaml
 engine: pg
 database: db_employees
 

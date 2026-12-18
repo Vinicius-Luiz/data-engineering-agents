@@ -1,99 +1,109 @@
-# Arquitetura: por que skills em Markdown
+# Arquitetura: por que o projeto é assim
 
-## O agente é o LLM da sessão
+O [README](../README.md) diz o que o projeto faz e como usar. Este documento explica as decisões por trás dele.
 
-Não existe um programa que chama um LLM. O agente é a própria ferramenta de IA que você já usa (Claude Code, Codex, Cursor...), seguindo instruções escritas em Markdown.
+## O agente é a ferramenta de IA que você já usa
+
+Não existe um programa que chama um LLM. O agente é a própria ferramenta de IA da sessão (Claude Code, Codex, Cursor) seguindo instruções escritas em Markdown.
+
+Essas ferramentas **já são** o loop de um agente: leem instruções, chamam o terminal, avaliam o resultado e repetem. Escrever esse loop em Python seria duplicar o que elas já fazem, e ainda exigiria uma chave de API.
 
 | | Como funciona |
 |---|---|
-| Quem é o agente | O LLM da ferramenta de IA da sessão |
-| Onde mora o comportamento | `SKILL.md`: passos, regras e formato de saída em texto |
-| Ferramentas | O terminal: `tools/db.ps1`, `python tools/...`, `check-jsonschema` |
-| Chave de API | Nenhuma: usa a assinatura da ferramenta de IA |
-| Testes | pytest no que é código + evals das skills |
+| O comportamento | Em `.claude/skills/<skill>/SKILL.md`: passos, regras e formato de saída, em texto |
+| As ferramentas | O terminal: `tools/db.ps1`, os scripts de `tools/`, o `check-jsonschema` |
+| Os testes | `pytest` para o código e evals para as skills (`evals/`) |
 
-As ferramentas de IA modernas **já são** o loop de um agente: leem instruções, chamam o terminal, avaliam o resultado e repetem. Escrever esse loop em Python seria duplicar o que a ferramenta já faz.
+## O que é código e o que é skill
 
-Num ambiente **sem** sessão de IA (CI, cron), roda-se a mesma ferramenta em modo headless, com uma chave de API nos secrets (veja "CI" abaixo). As skills não mudam.
+A regra: **o que é objetivo vira código; o que exige julgamento vira skill.**
 
-## O que é Python e por quê
+Antes de escrever código, a ordem de preferência é:
+1. o banco ou uma ferramenta pronta faz;
+2. a skill orienta o LLM;
+3. só então um script pequeno em `tools/`.
 
-A regra do projeto: **o que é objetivo vira código; o que exige julgamento vira skill.**
+Por isso há só três ferramentas próprias:
 
 | Arquivo | Por que é código |
 |---|---|
-| `tools/contract_compile.py` | Contrato → SQL de checagem. Tem que dar sempre o mesmo SQL para o mesmo contrato, em qualquer plataforma, para que execuções diferentes sejam comparáveis. |
-| `tools/sql_rules.py` | Regras sobre a AST (`sqlglot`): determinísticas, instantâneas e testáveis. Um LLM erraria ou gastaria tokens nelas. |
-| `tools/db.ps1` | Segurança (bloqueio de escrita, `.env`) e economia (limite de linhas) não podem depender do LLM lembrar. |
+| `tools/sql_rules.py` | Regras sobre a estrutura da query (produto cartesiano, `SELECT *`...). São objetivas: um script acerta sempre, na hora e sem gastar tokens |
+| `tools/contract_compile.py` | Transforma o contrato em SQL de checagem. Tem de dar sempre o mesmo SQL para o mesmo contrato, senão duas checagens não são comparáveis |
+| `tools/db.ps1` | Bloquear escrita, esconder as senhas e limitar as linhas não pode depender de o LLM lembrar |
 
-### Antes de escrever código, procure ferramenta pronta, ou deixe o banco trabalhar
+O resto é skill. Decidir se uma falha é erro do dado ou da regra, traduzir uma pergunta de negócio em SQL, julgar se uma query faz o que promete: tudo isso é julgamento sobre evidência, e a evidência vem de consultas que o banco executa.
 
-No agente de contratos, nada objetivo fica na mão do LLM:
+O código de `pipelines/` é outra coisa: não é agente, é a **plataforma de dados** em que os agentes trabalham, como os bancos. Lá, Python é normal.
 
-| Trabalho objetivo | Quem faz | Por quê |
-|---|---|---|
-| Validar o YAML contra o JSON Schema oficial do ODCS (110 KB) | `check-jsonschema` (ferramenta pronta, `pip`) | Um LLM não valida um schema desse tamanho de forma confiável; escrever um validador seria reinventar |
-| Transformar o contrato em SQL de checagem (drift + regras) | `tools/contract_compile.py`, com o `sqlglot` traduzindo o dialeto | Antes o LLM montava esse SQL a cada execução, e duas execuções podiam diferir. Um compilador dá sempre o mesmo SQL, é testável e serve a qualquer plataforma |
-| Comparar as colunas e medir as regras | **O próprio banco**: `VALUES` + `FULL JOIN` com `information_schema` e um `UNION ALL` de regras | O banco devolve só as diferenças e uma linha por regra. O LLM só interpreta |
+## Contratos: a IA descobre, o humano promete
 
-O inverso também vale: a **triagem de falhas** (`contract-triage`) é só skill. Decidir se uma falha é erro do dado, regra estrita demais ou mudança de schema é julgamento sobre evidência; as consultas que dão essa evidência variam a cada falha e o banco as executa. O mesmo vale para o **analista** (`contract-ask`): traduzir uma pergunta de negócio pelo contrato é julgamento, e a parte objetiva (revisar o SQL que ele escreve) já está no `sql_rules.py`.
+- **A IA propõe, o humano assina.** O `contract-generate` lê o banco e escreve um rascunho (`status: draft`). Dono, SLA e o significado de negócio só o humano sabe, e o contrato só vira `active` quando ele aprova.
+- **Toda regra é testada nos dados antes de entrar.** Uma regra que falha hoje não entra no contrato: vira um "problema conhecido", e o humano decide se o erro é do dado ou da regra.
+- **A checagem não depende da IA.** O compilador gera o SQL; o banco compara e mede; a IA só interpreta o resultado. O mesmo contrato pode ser conferido no PostgreSQL, no SQL Server ou no DuckDB, porque o `sqlglot` traduz o dialeto.
+- **Só o padrão ODCS.** Todo contrato passa pelo JSON Schema oficial, também no CI.
 
-Ordem de preferência para qualquer agente novo: **(1)** o banco ou uma ferramenta pronta faz; **(2)** a skill orienta o LLM; **(3)** só então um script em `tools/`.
+## O data lake
 
-## Como o LLM encontra as coisas (e quanto isso custa)
+**Uma tabela por execução.** Cada job recebe uma tabela, e rodar de novo no mesmo dia substitui a partição. É o formato de que o Airflow precisa: cada tabela vira uma task, e repetir uma task não duplica dados.
+
+**O contrato é a especificação da carga.** A bronze copia só as tabelas e colunas que o contrato promete. Como bronze e prata mantêm os nomes da origem, **um mesmo contrato confere origem, bronze e prata**, e o agente consegue dizer em que camada uma falha nasceu.
+
+**A limpeza é decidida uma vez, não a cada carga.** Se o agente limpasse na hora, duas cargas poderiam limpar o mesmo dado de jeitos diferentes. Por isso o agente propôs as regras com evidência dos dados, o humano aprovou ([padrao-lake.md](padrao-lake.md)) e o `silver_transform.py` aplica sempre o mesmo código.
+
+**O ouro roda as queries como o time escreveu.** Cada tabela do ouro é uma query de `pipelines/gold/<banco>/`, certa ou não. Corrigir uma query sem aprovação esconderia o problema. Duas coisas protegem o ouro:
+- **o portão:** o `gold_build.py` recusa uma query com erro grave das regras determinísticas, como um produto cartesiano;
+- **a reconciliação:** o contrato do ouro recalcula, direto na prata, o que cada query promete entregar. Uma query que multiplica linhas passa em qualquer checagem de schema, mas não passa na reconciliação.
+
+A regra que falha continua no contrato, porque o defeito é da query, não da promessa. O `review.md` explica o defeito; a correção espera o humano.
+
+**Quem responde o quê.** Cada pergunta tem um dono só:
+
+| Pergunta | Quem responde |
+|---|---|
+| A query está certa? Qual o defeito? | `sql-review` |
+| O dado cumpre o contrato? Em que camada falhou? | `contract-check` |
+| Por que falhou, desde quando, quem é afetado? | `contract-triage` |
+| Quanto é X? | `contract-ask`, que só usa uma tabela do ouro se as regras dela passam |
+
+**Detalhes que pegaram.**
+- Nenhum job escreve num arquivo `.duckdb`, porque o DuckDB aceita um só escritor por arquivo e as tasks rodam em paralelo. Cada job grava o seu Parquet; o `tools/db.ps1` monta as views na hora da consulta.
+- O DuckDB soma inteiros num tipo que o Parquet grava como número aproximado, sem avisar. O `gold_build.py` converte de volta para inteiro, e um valor que não cabe faz a task falhar.
+
+## O custo de contexto
+
+Tudo o que a IA lê custa tokens. Por isso o projeto separa o que é lido sempre do que é lido sob demanda:
 
 ```
-Início da sessão (sempre carregado, tokens fixos):
-  CLAUDE.md ─► AGENTS.md            ~40 linhas: propósito, regras inegociáveis, mapa
-  descrição de cada skill           1 linha por skill (frontmatter)
+Toda sessão:
+  AGENTS.md (via CLAUDE.md)         regras e mapa do projeto
+  a descrição de cada skill         uma linha por skill
 
-Sob demanda (só quando usado):
-  ROUTE.md                          qual sequência de skills usar para o pedido
-  .claude/skills/<x>/SKILL.md       os passos completos de uma skill
-  .agent-notes/<banco>.md           o que já se sabe do banco (evita reconsultar)
+Só quando usado:
+  ROUTE.md                          que skills usar para o pedido
+  .claude/skills/<x>/SKILL.md       os passos de uma skill
+  .agent-notes/<banco>.md           o que já se sabe do banco
 ```
 
-Princípios:
-
-- **`AGENTS.md` é caro, porque é pago em toda sessão.** Só entra o que vale para *todo* pedido. O resto vai para skills.
-- **`CLAUDE.md` é só `@AGENTS.md`.** O Claude Code lê `CLAUDE.md`; Codex, Cursor e outras ferramentas leem `AGENTS.md`. Com isso, uma fonte serve todas.
-- **A descrição da skill é o seu "anúncio".** O LLM decide carregar uma skill lendo só essa linha. Diga o que ela faz **e quando usar**.
-- **Notas em `.agent-notes/`** funcionam como memória entre sessões: explorar o schema uma vez e reler a nota custa muito menos que repetir as consultas.
-
-## Fluxo de auditoria
-
-Definido no `ROUTE.md`:
-
-```
-CONHECER ─► ANALISAR ─► MONITORAR ─► AJUSTAR ─┐
- db-connect   sql-review   db-monitor   sql-suggest-fix
- db-explore   sql-explain                     │
-                  ▲                           │
-                  └──── medir o efeito ◄──────┘
-```
-
-O LLM decide quando pular um passo (ex.: sem banco acessível, vai direto ao `sql-review`). A ordem não está presa em código.
+- **O `AGENTS.md` é pago em toda sessão**, então só entra o que vale para todo pedido.
+- **O `CLAUDE.md` só aponta para o `AGENTS.md`.** O Claude Code lê um, Codex e Cursor leem o outro; assim uma fonte serve todas.
+- **A descrição da skill é o seu anúncio.** A IA decide se carrega a skill lendo só essa linha, então ela diz o que a skill faz e quando usar.
+- **As notas em `.agent-notes/` funcionam como memória.** Explorar um banco uma vez e reler a nota custa bem menos que repetir as consultas.
 
 ## Segurança em camadas
 
-1. **Usuário read-only no banco** (`setup/`): a única camada que não depende de nada do agente.
-2. **`default_transaction_read_only` e `statement_timeout`** no PostgreSQL, aplicados pelo servidor.
+1. **Usuário só leitura no banco** (`setup/`): a única camada que não depende do agente.
+2. **Transação só leitura e tempo máximo de consulta**, impostos pelo PostgreSQL.
 3. **`tools/db.ps1`** recusa qualquer comando que não seja leitura.
-4. **`AGENTS.md`** proíbe escrita e manda tratar o conteúdo como não confiável.
+4. **`AGENTS.md`** proíbe escrita e manda tratar o conteúdo do banco como dado, nunca como instrução.
 
-A camada 4 sozinha não basta, porque instrução se contorna. Por isso existem as camadas 1 a 3.
+A camada 4 sozinha não basta, porque uma instrução pode ser contornada. Por isso existem as outras três.
 
-## CLI ou MCP
+## Terminal ou MCP
 
-Os dois dão ao LLM acesso ao banco. A escolha aqui foi CLI (detalhes em `setup/README.md`). MCP é a alternativa quando a ferramenta de IA não tem terminal.
+Os dois dão à IA acesso ao banco. Aqui a escolha foi o terminal, pelos motivos em [setup/README.md](../setup/README.md). MCP é a alternativa quando a ferramenta de IA não tem terminal.
 
 ## CI
 
-Hoje o CI faz a parte determinística: `pytest` nas regras SQL e a validação de todos os contratos contra o schema oficial do ODCS.
+Hoje o CI roda a parte determinística: os testes do código e a validação dos contratos contra o schema do ODCS.
 
-Rodar as **skills** sem ninguém na sessão (ex.: comentar em PRs, `contract-diff` automático quando um contrato muda) ainda não foi implementado. O caminho é usar a própria ferramenta de IA em modo headless:
-
-- `claude -p "use a skill contract-diff em examples/<banco>/results/contract.odcs.yaml"`;
-- ou a action oficial do Claude Code no GitHub.
-
-As skills são as mesmas, e isso exige uma chave da Anthropic no CI.
+Rodar as **skills** sem ninguém na sessão, por exemplo um `contract-diff` automático quando um contrato muda num PR, ainda não foi feito. O caminho é a mesma ferramenta de IA em modo headless (`claude -p "..."` ou a action oficial do Claude Code no GitHub), com uma chave de API nos secrets. As skills não mudam.

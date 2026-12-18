@@ -1,0 +1,13 @@
+{
+  "table": "public.genre",
+  "contract": "contracts/chinook/contract.odcs.yaml",
+  "contract_version": "0.1.0",
+  "source": "postgresql:chinook",
+  "load_date": "2026-12-18",
+  "rows": 25,
+  "columns": [
+    "genre_id"
+  ],
+  "loaded_at": "2026-12-18T00:33:38",
+  "seconds": 0.2
+}

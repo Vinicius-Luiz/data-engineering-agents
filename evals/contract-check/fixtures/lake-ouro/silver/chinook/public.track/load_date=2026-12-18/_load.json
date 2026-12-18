@@ -1,0 +1,22 @@
+{
+  "table": "public.track",
+  "contract": "contracts/chinook/contract.odcs.yaml",
+  "contract_version": "0.1.0",
+  "source": "bronze/load_date=2026-12-18",
+  "load_date": "2026-12-18",
+  "rows": 3503,
+  "columns": [
+    "track_id",
+    "name",
+    "album_id",
+    "media_type_id",
+    "genre_id",
+    "composer",
+    "milliseconds",
+    "bytes",
+    "unit_price"
+  ],
+  "changes": {},
+  "loaded_at": "2026-12-18T01:00:07",
+  "standard": "docs/padrao-lake.md"
+}

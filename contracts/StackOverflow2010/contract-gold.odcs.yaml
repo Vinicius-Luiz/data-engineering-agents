@@ -1,0 +1,89 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: stackoverflow2010-ouro
+version: 0.1.0
+name: StackOverflow2010 - camada ouro (engajamento)
+status: draft
+description:
+  purpose: Ranking de engajamento em 2009, gerado pela query de negócio do time (pipelines/gold/StackOverflow2010/), lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Cada tabela é gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho de cada receita: receita com defeito aparece como
+    regra falhando no contract-check.'
+  limitations: 'Posts com OwnerUserId = 0 (sem dono em Users) ficam fora. DisplayName não é único: a tabela é conferida por (DisplayName, Reputation).'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/StackOverflow2010/gold.*/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: top_users_2009
+  physicalName: gold.top_users_2009
+  physicalType: table
+  description: 'Top 20 usuários mais engajados em 2009: pontuação dos posts e comentários recebidos; usuários sem post também devem aparecer.'
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/StackOverflow2010/top_users_2009.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - ranking de usuários mais engajados em 2009
+  quality:
+  - id: top_users_2009_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 20 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: top_users_2009_grao_unico
+    name: Uma linha por DisplayName, Reputation
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - DisplayName
+      - Reputation
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: pontuacao_2009_por_usuario
+    name: Pontuação de cada linha = soma do Score dos posts de 2009 desses usuários na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 20 (falha).'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.top_users_2009 g WHERE g.total_score <> (SELECT SUM(p.Score) FROM dbo.Posts p JOIN dbo.Users u ON u.Id = p.OwnerUserId
+      WHERE u.DisplayName = g.DisplayName AND u.Reputation = g.Reputation AND p.CreationDate >= TIMESTAMP '2009-01-01' AND p.CreationDate < TIMESTAMP '2010-01-01')
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: DisplayName
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome exibido.
+  - name: Reputation
+    logicalType: integer
+    physicalType: integer
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 2
+    description: Reputação.
+  - name: total_score
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Soma do Score dos posts de 2009.
+  - name: total_comments
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Comentários desses posts.
+  - name: avg_score
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Média de Score por post.
