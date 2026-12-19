@@ -8,17 +8,63 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash # com pipefail: um erro no meio de um pipe também reprova o passo
+
 jobs:
   rules:
+    name: Código e contratos
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Baixar o código
+        uses: actions/checkout@v4
+      - name: Preparar o Python 3.12
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: pytest -q
-      - name: Contratos ODCS válidos (schema oficial v3.2.0)
-        run: check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json contracts/*/*.odcs.yaml
-      - name: Contratos compilam em SQL de checagem
-        run: for f in contracts/*/*.odcs.yaml; do python tools/contract_compile.py "$f" -o /dev/null || { echo "::error file=$f::o compilador recusou o contrato"; exit 1; }; done
+      - name: Instalar dependências
+        run: pip install -q -r requirements.txt
+
+      # Cada verificação escreve uma linha no resumo da execução (aba Summary).
+      - name: 1/3 · Testes automáticos (jobs do lake, regras de SQL, receitas do ouro)
+        run: |
+          printf '## Resultado\n\n| Verificação | Resultado |\n|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          if pytest -q --tb=short -p no:cacheprovider | tee pytest.log; then st="✅"; else st="❌"; fi
+          echo "| Testes automáticos | $st $(tail -1 pytest.log) |" >> "$GITHUB_STEP_SUMMARY"
+          [ "$st" = "✅" ]
+
+      - name: 2/3 · Contratos seguem o padrão ODCS v3.2.0
+        run: |
+          total=0; falhas=0
+          for f in contracts/*/*.odcs.yaml; do
+            total=$((total+1))
+            if out=$(check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json "$f" 2>&1); then
+              echo "✅ $f"
+            else
+              falhas=$((falhas+1)); echo "❌ $f"; echo "$out" | sed 's/^/      /'
+              echo "::error file=$f::Contrato fora do padrão ODCS v3.2.0"
+            fi
+          done
+          if [ "$falhas" -eq 0 ]; then st="✅"; else st="❌"; fi
+          echo "| Padrão ODCS | $st $((total-falhas)) de $total contratos válidos |" >> "$GITHUB_STEP_SUMMARY"
+          [ "$falhas" -eq 0 ]
+
+      - name: 3/3 · Contratos viram SQL de checagem
+        run: |
+          total=0; falhas=0; linhas=""
+          for f in contracts/*/*.odcs.yaml; do
+            total=$((total+1))
+            if sql=$(python tools/contract_compile.py "$f" 2>err.txt); then
+              n=$(grep -c " AS regra," <<< "$sql" || true)
+              echo "✅ $f · $n regras"; linhas+="| \`$f\` | $n |"$'\n'
+            else
+              falhas=$((falhas+1)); echo "❌ $f"; sed 's/^/      /' err.txt
+              echo "::error file=$f::O compilador recusou o contrato: $(tail -1 err.txt)"
+              linhas+="| \`$f\` | ❌ recusado |"$'\n'
+            fi
+          done
+          if [ "$falhas" -eq 0 ]; then st="✅"; else st="❌"; fi
+          echo "| SQL de checagem | $st $((total-falhas)) de $total contratos compilam |" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n### Regras por contrato\n\n| Contrato | Regras |\n|---|---|\n%s' "$linhas" >> "$GITHUB_STEP_SUMMARY"
+          [ "$falhas" -eq 0 ]
