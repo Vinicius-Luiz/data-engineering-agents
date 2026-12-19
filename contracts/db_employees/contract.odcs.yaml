@@ -3,7 +3,7 @@ kind: DataContract
 id: db_employees-rh
 version: 0.2.0
 name: db_employees - RH (funcionários, lotações, cargos e salários)
-status: draft
+status: active
 description:
   purpose: >-
     Cadastro de funcionários e o histórico de lotação em departamentos, de cargos e de salários,

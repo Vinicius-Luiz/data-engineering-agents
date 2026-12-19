@@ -35,6 +35,44 @@ O resto é skill. Decidir se uma falha é erro do dado ou da regra, traduzir uma
 
 O código de `pipelines/` é outra coisa: não é agente, é a **plataforma de dados** em que os agentes trabalham, como os bancos. Lá, Python é normal.
 
+## As skills
+
+Um agente é um conjunto de skills em torno de uma pergunta. Cada agente tem uma skill **principal**, a que responde a pergunta dele. As outras são de **apoio**: preparam o terreno, aprofundam um caso ou cuidam do que vem depois. Nenhuma pergunta tem dois donos.
+
+**SQL Reviewer: "esta query está certa?"**
+
+| Skill | Papel | Responde |
+|---|---|---|
+| `sql-review` | principal | A query faz o que promete? Qual o defeito e onde? |
+| `sql-explain-plan` | apoio | Por que esta query está lenta? |
+| `sql-suggest-fix` | apoio | Como corrigir? Propõe a query reescrita ou o índice, sem executar nada |
+| `db-monitor-queries` | apoio | Quais queries pesam mais no banco? |
+
+**Contratos de dados: "este dado cumpre o que promete?"**
+
+| Skill | Papel | Responde |
+|---|---|---|
+| `contract-check` | principal | O banco, ou cada camada do lake, cumpre o contrato? Em que camada a falha nasceu? |
+| `contract-generate` | apoio | Qual seria o contrato deste banco? Escreve o rascunho para o humano assinar |
+| `contract-triage` | apoio | Por que falhou, desde quando e quem é afetado? |
+| `contract-diff` | apoio | Esta mudança de contrato quebra alguém? |
+
+**Analista: "o que os dados dizem?"**
+
+| Skill | Papel | Responde |
+|---|---|---|
+| `contract-ask` | principal | Quanto é X? Responde pelo contrato e só usa uma tabela do ouro se as regras dela passam |
+
+**Comuns a todos**
+
+| Skill | Responde |
+|---|---|
+| `db-connect` | Consigo acessar o banco? Quais bancos existem? |
+| `db-explore-schema` | Como é o modelo de dados? Guarda o que aprendeu em `.agent-notes/` para as outras skills |
+| `eval-skills` | A skill continua boa depois de uma mudança? Roda os casos de `evals/` |
+
+Uma skill pode usar outra: o `contract-ask` passa o SQL que escreve pelas regras do `sql_rules.py` e pede o plano ao `sql-explain-plan` quando a consulta é cara, e o `contract-check` manda o `sql-review` explicar quando o ouro falha. A sequência para cada pedido está no [ROUTE.md](../ROUTE.md).
+
 ## Contratos: a IA descobre, o humano promete
 
 - **A IA propõe, o humano assina.** O `contract-generate` lê o banco e escreve um rascunho (`status: draft`). Dono, SLA e o significado de negócio só o humano sabe, e o contrato só vira `active` quando ele aprova.
@@ -54,16 +92,7 @@ O código de `pipelines/` é outra coisa: não é agente, é a **plataforma de d
 - **o portão:** o `gold_build.py` recusa uma query com erro grave das regras determinísticas, como um produto cartesiano;
 - **a reconciliação:** o contrato do ouro recalcula, direto na prata, o que cada query promete entregar. Uma query que multiplica linhas passa em qualquer checagem de schema, mas não passa na reconciliação.
 
-A regra que falha continua no contrato, porque o defeito é da query, não da promessa. O `review.md` explica o defeito; a correção espera o humano.
-
-**Quem responde o quê.** Cada pergunta tem um dono só:
-
-| Pergunta | Quem responde |
-|---|---|
-| A query está certa? Qual o defeito? | `sql-review` |
-| O dado cumpre o contrato? Em que camada falhou? | `contract-check` |
-| Por que falhou, desde quando, quem é afetado? | `contract-triage` |
-| Quanto é X? | `contract-ask`, que só usa uma tabela do ouro se as regras dela passam |
+A regra que falha continua no contrato, porque o defeito é da query, não da promessa. O `sql-review` explica o defeito; a correção espera o humano.
 
 **Detalhes que pegaram.**
 - Nenhum job escreve num arquivo `.duckdb`, porque o DuckDB aceita um só escritor por arquivo e as tasks rodam em paralelo. Cada job grava o seu Parquet; o `tools/db.ps1` monta as views na hora da consulta.

@@ -9,6 +9,8 @@ Mostra o que **de fato** pesa no banco, com base nas estatísticas que o própri
 
 Consultas via `tools/db.ps1 -Engine <pg|mssql> -Database <banco>`.
 
+**Não se aplica ao lake.** O DuckDB não tem servidor nem histórico de consultas: cada chamada do `tools/db.ps1 -Engine duckdb` abre um banco novo em memória. Para uma receita do ouro lenta, use o `sql-explain-plan` com `EXPLAIN ANALYZE`.
+
 ## SQL Server
 
 **1. Top queries (Query Store).** Precisa de `is_query_store_on = 1` (veja `db-connect`):

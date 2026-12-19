@@ -7,7 +7,7 @@ A receita é pipelines/gold/<banco>/<tabela>.sql: um único SELECT escrito com o
 
 Portão de qualidade: antes de rodar, a receita passa pelo tools/sql_rules.py (dialeto duckdb). Achado de
 severidade error (ex.: SR002, produto cartesiano) faz a task falhar sem gravar nada: a receita precisa ser
-corrigida por um humano, com a revisão do sql-review em reports/<banco>/review.md.
+corrigida por um humano, depois da revisão do sql-review.
 
   lake/gold/<banco>/gold.<tabela>/load_date=AAAA-MM-DD/data.parquet
   lake/gold/<banco>/gold.<tabela>/load_date=AAAA-MM-DD/_load.json   (linhas, colunas, receita, prata usada)

@@ -1,6 +1,6 @@
 ---
 name: contract-triage
-description: Faz a triagem de falhas de um contrato ODCS - regras que falharam ou drift apontados pelo contract-check, ou os PROBLEMAS CONHECIDOS do limitations - e responde, para cada uma, o que aconteceu, desde quando, a causa provável (dado, regra ou schema), quem é afetado e o próximo passo do humano. Use quando um check falhar, quando o usuário perguntar "por que falhou?" ou precisar decidir os problemas conhecidos de um contrato.
+description: Faz a triagem de falhas de um contrato ODCS - regras que falharam ou drift apontados pelo contract-check (no banco ou numa camada do lake), ou os PROBLEMAS CONHECIDOS do limitations - e responde, para cada uma, o que aconteceu, desde quando, a causa provável (dado, regra ou schema), quem é afetado e o próximo passo do humano. Use quando um check falhar, quando o usuário perguntar "por que falhou?" ou precisar decidir os problemas conhecidos de um contrato.
 ---
 
 # contract-triage
@@ -67,6 +67,18 @@ Escreva "**não afetado**" só para quem não lê as linhas. Se a causa é REGRA
 | SCHEMA | `contract-diff` entre o contrato e o banco; avisar os consumidores afetados antes de publicar | dono do contrato |
 | INDEFINIDO | uma pergunta objetiva, com as opções e o que cada resposta implica | quem conhece o negócio |
 
+## No lake (DuckDB)
+
+Para falhas numa camada do lake (`lake/<bronze|silver|gold>/<banco>`), os passos são os mesmos, com estas trocas:
+
+- **Consulta:** `tools/db.ps1 -Engine duckdb -Layer <camada> -Database <banco>` (acrescente `-Lake <pasta>` para outro lake). O SQL é o do PostgreSQL. As views mostram só a carga mais recente de cada tabela, e o acesso a arquivos é bloqueado: não dá para consultar cargas antigas.
+- **Onde nasceu:** conte as violações em cada camada, voltando até a origem (prata → bronze → `-Engine <pg|mssql>`). A primeira camada que tem a violação é a culpada: a origem (causa do dado), o `bronze_load.py` (a carga), o `silver_transform.py` (a limpeza) ou a receita do ouro.
+- **Limpeza ou defeito do job:** na prata, leia o `changes` da carga (`SELECT "table", load_date, changes FROM _lake.loads`; só a prata tem essa coluna). Se ele registra a coluna, a causa é uma regra do `docs/padrao-lake.md`; se não registra, é defeito do `silver_transform.py`, ou a tabela gravada está velha: se o `loaded_at` da prata é anterior ao da bronze na mesma `load_date`, é velha (rodar a task de novo resolve).
+- **Desde quando:** sem coluna de data, use a `load_date` e as cargas registradas em `_lake.loads`. Na saída, o "Desde quando" sempre cita a `load_date` da carga de cada camada comparada (ex.: "bronze e prata da carga de 2026-12-18"). Para drift, compare `columns` e `contract_version` entre camadas e cargas.
+- **Impacto:** rode a receita do consumidor sobre a prata (`-Layer silver`); os nomes sem schema resolvem como no `gold_build.py`.
+- **Próximo passo para DADO:** corrigir o job em `pipelines/` e rodar a task de novo. Não há script para o humano: o lake se refaz a partir da camada anterior.
+- **Pedido de só algumas falhas:** trie só as pedidas e cite as outras numa linha, sem triá-las.
+
 ## Regras
 
 - **Só leitura.** Consultas pelo `tools/db.ps1`, amostras sempre com `LIMIT`/`TOP`. Agregue em vez de listar.
@@ -87,6 +99,7 @@ Responda **na conversa**. Se o usuário pedir para salvar, grave em `reports/<ba
 - **O que:** <quantas linhas, de quantas, e a amostra resumida>
 - **Desde quando:** <distribuição no tempo, comparada com a janela dos dados>
 - **Causa provável:** <a hipótese e a consulta que a sustenta>
+- **Onde nasceu** (só no lake): origem X · bronze Y · prata Z · `changes`: <o que registra>
 - **Quem é afetado:** <consumidor: como e quanto> (ou "nenhum consumidor lê essas linhas")
 - **Próximo passo:** <ação, dono e, se houver, o script para o humano>
 

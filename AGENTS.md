@@ -25,19 +25,20 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dad
 - **Enxuto.** Não crie estruturas, pastas ou arquivos complementares sem necessidade; não infle arquivos que já existem.
 - **Só artefatos do padrão ODCS** para contratos.
 - **Docs para humanos:** README e `docs/` legíveis. Não mencione features removidas nem versões antigas.
-- **Histórias de uso real** ficam em `docs/storys/`, com números conferidos no banco e links para os produtos em `reports/<banco>/`.
+- **Histórias de uso real** ficam em `docs/storys/`, com números conferidos no banco.
 - **Git:** não faça commit nem push sem pedido explícito. Fique no branch atual.
 - **`pipelines/` não é código de agente.** É a plataforma de dados local (ETL que alimenta o `lake/`), o **objeto** em que os agentes trabalham, como os bancos. Python ali é normal; nos agentes, continua valendo "Markdown primeiro".
+- **Relatório só quando pedirem.** O agente responde na conversa. Grava em `reports/<banco>/` só se o usuário pedir; a pasta não existe por padrão.
 - Pedido que o usuário repetir vira linha nesta seção.
 
 ## Mapa
 
-**Contratos ficam em `contracts/<banco>/` (permanentes: o humano assina). Todo o resto que o agente produz vai para `reports/<banco>/` (descartável: rodar o agente de novo reescreve).** Não grave produtos em outro lugar.
+**Contratos ficam em `contracts/<banco>/` (permanentes: o humano assina). O resto o agente responde na conversa; quando o usuário pede para salvar, vai para `reports/<banco>/` (descartável).** Não grave produtos em outro lugar.
 
 | Caminho | O que é |
 |---|---|
 | `contracts/<banco>/` | Contratos ODCS: `contract.odcs.yaml` (origem, bronze e prata) e `contract-gold.odcs.yaml` (ouro) |
-| `reports/<banco>/` | Relatórios dos agentes, descartáveis: `review.md`, `check.md` (uma seção por camada), `triage.md`, `answers.md`. O [reports/README.md](reports/README.md) explica cada um |
+| `reports/<banco>/` | Só sob pedido: relatórios salvos dos agentes (`review.md`, `check.md` com uma seção por camada, `triage.md`, `answers.md`). Descartáveis |
 | `ROUTE.md` | Roteador: pedido → skills |
 | `.claude/skills/` | Biblioteca de skills (uma pasta por skill, `SKILL.md`) |
 | `tools/sql_rules.py` | Regras determinísticas SR001-SR007 (`sqlglot`) |

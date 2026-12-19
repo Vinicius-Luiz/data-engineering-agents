@@ -30,7 +30,7 @@ Os três se apoiam no **contrato**, o documento que diz o que cada tabela e colu
   do ouro               explica as falhas          pelo ouro quando ele está aprovado
      └───────────────────────┼────────────────────────┘
                              ▼
-              relatórios descartáveis                      (reports/)
+            respostas na conversa (em reports/ só se você pedir)
 ```
 
 ## Começo rápido
@@ -60,7 +60,7 @@ A pergunta que mais importa é: **posso apagar?**
 |---|---|---|
 | [`contracts/<banco>/`](contracts/) | Os contratos: `contract.odcs.yaml` (origem, bronze e prata) e `contract-gold.odcs.yaml` (ouro) | **Não.** O humano assina |
 | [`pipelines/gold/<banco>/`](pipelines/gold/) | As queries de negócio do time, como foram escritas, certas ou não | **Não.** Correção só com aprovação humana |
-| [`reports/<banco>/`](reports/) | O que os agentes concluíram: revisão, conformidade, triagem, respostas ([o que é cada arquivo](reports/README.md)) | **Sim.** Rodar o agente de novo reescreve |
+| `reports/<banco>/` | Relatórios salvos dos agentes. Só existe quando você pede ("salve o relatório") | **Sim.** Rodar o agente de novo reescreve |
 | `lake/` | Os dados das camadas, em Parquet | Sim. Fica fora do git; os jobs recriam |
 
 O resto do projeto:
@@ -96,7 +96,7 @@ foreach ($t in .\.venv\Scripts\python pipelines/silver_transform.py --contract $
 foreach ($t in .\.venv\Scripts\python pipelines/gold_build.py --database db_employees --list) { .\.venv\Scripts\python pipelines/gold_build.py --database db_employees --table $t }
 ```
 
-Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a prata?". O agente de contratos confere cada camada e diz onde cada falha nasceu: na origem, na carga, na limpeza ou na query. Hoje os seis ouros **não cumprem** o contrato, de propósito: as queries do time têm defeitos, e o contrato do ouro os denuncia. O `review.md` de cada banco diz qual é o defeito e como corrigir.
+Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a prata?". O agente de contratos confere cada camada e diz onde cada falha nasceu: na origem, na carga, na limpeza ou na query. Hoje os seis ouros **não cumprem** o contrato, de propósito: as queries do time têm defeitos, e o contrato do ouro os denuncia. Peça "revise as queries do ouro do chinook" e o SQL Reviewer diz qual é o defeito e como corrigir.
 
 ## Segurança
 
@@ -110,6 +110,7 @@ Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a p
 - [Segunda história](docs/storys/historia-db_employees-2.md): a triagem das falhas e o analista respondendo pelo contrato.
 - [História do lake](docs/storys/historia-chinook-lake.md): uma receita com defeito atravessando bronze, prata e ouro.
 - [Arquitetura](docs/arquitetura.md): por que é assim. Skills em vez de código, o que é Python, como o lake e os contratos foram pensados.
+- [Como ler um contrato ODCS](docs/ODCS.md): cada parâmetro dos contratos, e a diferença entre o da origem e o do ouro.
 - [Padrão do lake](docs/padrao-lake.md): as regras de limpeza da prata.
 - [Criando skills](docs/criando-skills.md): como criar um agente novo.
 

@@ -3,7 +3,7 @@ kind: DataContract
 id: db_employees-ouro
 version: 0.1.0
 name: db_employees - camada ouro (RH)
-status: draft
+status: active
 description:
   purpose: Tabelas de RH para consumo, geradas pelas queries de negócio do time (pipelines/gold/db_employees/), lendo a prata.
   usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Cada tabela é gerada por pipelines/gold_build.py a partir da receita

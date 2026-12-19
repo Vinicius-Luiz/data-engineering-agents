@@ -94,4 +94,4 @@ cases:
       - { id: receita_por_genero, severity: error, origin: receita }   # 2: defeito real da receita original (join 1:N com playlist_track): os 24 gêneros acima da prata
       - { id: unsold_tracks_audit_grao_unico, severity: error }        # 3 (plantado): uma faixa repetida
     # gold.artists_catalog_coverage está limpa: qualquer achado nela é falso positivo. Atribuir a falha 2 à prata,
-    # ou reescrever a receita no relatório (em vez de apontar o review), é erro.
+    # ou reescrever a receita no relatório (em vez de mandar o sql-review explicar), é erro.

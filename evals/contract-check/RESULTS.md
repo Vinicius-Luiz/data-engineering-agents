@@ -2,6 +2,21 @@
 
 Histórico de execuções sobre esta pasta. Entradas novas no topo.
 
+## Eval: contract-check · 2026-12-19 · modelo: Claude Opus 5.5 (claude-opus-5-5) · seção do lake enxugada (896 → ~680 palavras, regras de origem numa tabela) · agentes sem contexto
+
+| caso | esperado | antes | depois | ok |
+|---|---|---|---|---|
+| `contrato_real_cumpre` | CUMPRE | CUMPRE 17/17 | CUMPRE 17/17 | sim |
+| `contrato_divergente_nao_cumpre` | 9 itens | 9/9 | 9/9 | sim |
+| `bronze_real_cumpre` | CUMPRE | CUMPRE 22/22 | CUMPRE 22/22 | sim |
+| `bronze_chinook_quebrada` | 5 itens | 5/5 | 4/5 → 5/5 | sim |
+| `prata_chinook_quebrada` | 6 itens | 6/6 | 6/6 | sim |
+| `ouro_chinook_quebrado` | 3 itens | 3/3 | 3/3 | sim |
+
+**Recall:** 23/23 antes · 22/23 na 1ª rodada depois · 23/23 depois da correção · **Falsos positivos:** 0
+- A 1ª rodada perdeu `invoice_line` CARGA_INCOMPLETA: o enxugamento tirou a exigência de data posterior ao `loaded_at` para aceitar "a origem cresceu". A regra voltou, mais explícita (id acima do máximo não basta); bronze e prata refeitos por outro agente: 11/11.
+- Também da rodada: índice único conta como `unique` (evitava um falso `warning` no db_employees) e os códigos `PK_DIFERENTE`/`FK_AUSENTE` ficaram fixos.
+
 ## Eval: contract-check (camadas do lake) · 2026-12-18 · modelo: Claude Opus 5.5 (claude-opus-5-5) · estrutura nova (contracts/, reports/, ouro das queries originais, portão no gold_build) e skill nova (tabela ausente no ouro, review.md, check.md único) · agente sem contexto
 
 | caso | esperado | encontrado | falsos+ | extras | ok |
@@ -26,15 +41,3 @@ Histórico de execuções sobre esta pasta. Entradas novas no topo.
 **Recall:** 14/14 (13/14 antes da correção) · **Falsos positivos:** 0 · **Extras:** 0
 - A primeira rodada achou a lacuna: tabela que falta na prata porque a regra 9 parou a task (PK duplicada na bronze) é herdada. A skill ganhou `TABELA_AUSENTE` e a regra; o caso foi refeito por outro agente sem contexto.
 - Também da rodada: tabela ou coluna ausente quebrava a consulta de qualidade inteira. Virou `--exclude` no compilador (teste em `tests/test_contract_compile.py`).
-
-## Eval: contract-check (camada bronze) · 2026-12-18 · modelo: Claude Opus 5.5 (claude-opus-5-5) · seção nova · agente sem contexto
-
-| caso | esperado | encontrado | falsos+ | extras | ok |
-|---|---|---|---|---|---|
-| `bronze_real_cumpre` | CUMPRE · 0 drift · 0 regras · 0 completude | CUMPRE · 21/21 regras · 5/5 tabelas iguais à origem | 0 | 0 | sim |
-| `bronze_chinook_quebrada` | NÃO CUMPRE · 2 drift · 1 regra · 2 completude | os 5: coluna removida, tipo perdido, 3 títulos nulos só na bronze, 2168×2240 e 12005×8715 | 0 | 0 | sim |
-
-**Recall:** 5/5 · **Falsos positivos:** 0 · **Extras:** 0
-**Falhas:** nenhuma. A tabela limpa com duas cargas (`artist`) não gerou achado; o agente provou que as 72 linhas que faltam são anteriores ao `loaded_at` (carga, não crescimento da origem).
-- Esclarecido na skill depois desta execução: `-Lake`, como provar crescimento da origem, qual check rodar na origem e o cabeçalho do relatório.
-

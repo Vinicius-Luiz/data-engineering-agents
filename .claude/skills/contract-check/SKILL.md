@@ -23,9 +23,9 @@ Se o compilador recusar o contrato (`erro: ...`, código 2), reporte a regra e o
 ## 2. Chaves e relacionamentos (fora do compilador)
 
 O `information_schema` não descreve chaves do mesmo jeito em toda plataforma, então isto continua pelo catálogo. Rode as consultas de PK/unique e FK do `db-explore-schema` (passo 2), filtradas pelas tabelas do contrato, e compare:
-- **PK diferente** (colunas ou ordem) → `error`;
-- **`unique: true` sem unique no banco** → `warning`;
-- **relationship sem `origem: inferido` e sem FK no banco** → `error` (a FK foi removida);
+- **PK diferente** (colunas ou ordem) → `PK_DIFERENTE`, `error`;
+- **`unique: true` sem unique no banco** → `warning`. Índice único também conta (`pg_index.indisunique`; no SQL Server, `sys.indexes.is_unique`);
+- **relationship sem `origem: inferido` e sem FK no banco** → `FK_AUSENTE`, `error` (a FK foi removida);
 - **relationship `inferido`** → não exige FK. Só mude o status se uma FK passar a existir (aí ela vira fato: sugira tirar o `inferido`);
 - **FK nova no banco**, ainda fora do contrato → `info`.
 
@@ -37,35 +37,40 @@ Para cada drift `error` ou regra com `passou = 0`, use o `consumidoPor` do contr
 
 ## Camadas do lake (`lake/<bronze|silver|gold>/<banco>/`)
 
-Quando o pedido é sobre o **lake** ("a bronze cumpre o contrato?", "a prata está certa?", "o ouro bate?"), cada camada em Parquet é conferida pelo DuckDB. O `tools/db.ps1 -Engine duckdb -Layer <bronze|silver|gold>` mostra cada tabela com o nome da origem (`schema.tabela`; no ouro, `gold.<tabela>`), na carga mais recente, e a view `_lake.loads` (uma linha por carga: `table`, `load_date`, `rows`, `loaded_at`). Com `-Layer gold`, a prata do banco também é montada.
+Pedido sobre o lake ("a prata cumpre o contrato?", "o ouro bate?"): cada camada é conferida pelo DuckDB, contra o seu contrato e contra a camada anterior. O `tools/db.ps1 -Engine duckdb -Layer <camada>` mostra cada tabela com o nome da origem (`schema.tabela`; no ouro, `gold.<tabela>`), na carga mais recente, e a view `_lake.loads` (`table`, `load_date`, `rows`, `loaded_at`; na prata, `changes`). Com `-Layer gold`, a prata também é montada. Lake fora de `lake/` (ex.: fixture de eval): `-Lake <pasta>`.
 
-| Camada | Contrato | Completude contra | Feita por |
+| Camada | Contrato | Anterior | Job |
 |---|---|---|---|
-| bronze | `contract.odcs.yaml` (o da origem) | a origem | `pipelines/bronze_load.py` |
-| prata (`silver`) | `contract.odcs.yaml` (mesmos nomes; limpeza do `docs/padrao-lake.md`) | a bronze | `pipelines/silver_transform.py` |
-| ouro (`gold`) | `contract-gold.odcs.yaml` (reconciliações com a prata são regras) | as regras de reconciliação | `pipelines/gold_build.py` + `pipelines/gold/<banco>/*.sql` |
+| bronze | `contract.odcs.yaml` | a origem | `bronze_load.py` |
+| prata (`silver`) | `contract.odcs.yaml` | a bronze | `silver_transform.py` (pelo `docs/padrao-lake.md`) |
+| ouro (`gold`) | `contract-gold.odcs.yaml` | a prata, pelas regras de reconciliação | `gold_build.py` + `pipelines/gold/<banco>/*.sql` |
 
-1. **Contrato na camada** (no lugar do passo 1):
+1. **Contrato na camada** (no lugar dos passos 1 e 2):
    ```powershell
    .\.venv\Scripts\python tools/contract_compile.py contracts/<banco>/<contrato> --dialect duckdb --files -o $env:TEMP\lake.sql
    powershell -NoProfile -ExecutionPolicy Bypass -File tools/db.ps1 -Engine duckdb -Layer <camada> -Database <banco> -File $env:TEMP\lake.sql -MaxRows 500
    ```
-   Lake fora de `lake/` (ex.: um fixture de eval): acrescente `-Lake <pasta>`. Tabela ou coluna ausente quebra as regras: recompile com `--exclude` (passo 1), nunca edite o SQL à mão. `--files`: arquivo não guarda nulidade nem tamanho, então o drift compara só colunas e tipos, e cada tabela ganha a regra `obrigatorias.<tabela>` (nulos em colunas `required`). Regra marcada **"não portável"** lê o catálogo da origem: reporte como `info` (fora do Y/Z, não impede o CUMPRE) e sugira trocá-la por `metric: rowCount` no contrato.
-2. **Completude** (no lugar do passo 2; chaves não existem em Parquet).
-   - **Bronze × origem.** Compare `_lake.loads.rows` com a contagem **atual** na origem (`COUNT(*)` pelo `db.ps1 -Engine pg|mssql`; acima de 1 milhão de linhas no SQL Server, pelo catálogo: `SELECT SUM(rows) FROM sys.partitions WHERE object_id = OBJECT_ID('<schema.tabela>') AND index_id IN (0, 1)`). **Bronze < origem** → `error` (`CARGA_INCOMPLETA`), salvo se a origem cresceu depois do `loaded_at` e os dados mostram isso (as linhas que faltam têm id ou data acima do máximo da bronze e posteriores ao `loaded_at`). **Bronze > origem** → `error` (`CARGA_DUPLICADA` ou origem apagou linhas: confira duplicatas pela PK). **Iguais** → conforme, se a PK do contrato não se repete na bronze (`COUNT(*) = COUNT(DISTINCT <pk>)`); duplicatas podem compensar linhas faltando.
-   - **Prata × bronze.** A prata nunca filtra linhas: `rows` igual ao da bronze da mesma `load_date` (rode `_lake.loads` nas duas camadas). Diferente → `error` (`CARGA_INCOMPLETA`). PK repetida não precisa de checagem: ela faz a task da prata falhar (regra 9 do padrão). O `changes` do `_load.json` da prata diz quantos valores cada regra do padrão mudou: reporte como `info`.
-   - **Ouro.** O grão (`<tabela>_grao_unico`) e as reconciliações com a prata já são regras do contrato do ouro: a completude é o resultado delas.
-3. **Onde nasceu cada falha** (drift e regras; a tabela de drift também ganha a coluna `anterior`). Compare com a camada anterior, rodando o mesmo SQL compilado nela (na origem, sem `--dialect` e sem `--files`; `obrigatorias.*` não existe na origem: conte os nulos das colunas `required` direto):
-   - **tabela ausente** na camada (todas as colunas como `COLUNA_REMOVIDA`) → um achado só, `TABELA_AUSENTE` (`error`), que conta 1 no drift. Na prata, se a bronze da tabela tem PK repetida, é **herdado**: a regra 9 do padrão parou a task, de propósito;
-   - falha **só na bronze** = a carga estragou o dado (`error`, culpa do pipeline);
-   - falha **só na prata** = a limpeza quebrou uma promessa do contrato (`error`): diga qual regra do `docs/padrao-lake.md` causou, pelo `changes`. Se o `changes` não explica (vazio ou sem a coluna), o defeito é do `silver_transform.py`, não do padrão. O padrão muda com aprovação humana; o contrato não se afrouxa;
-   - **reconciliação do ouro** falhando = a receita (o `.sql` em `authoritativeDefinitions`, tipo `transformationImplementation`) calcula diferente do que o cabeçalho promete (fan-out, filtro, granularidade): aponte o achado do `reports/<banco>/review.md` que explica, ou sugira `sql-review` na receita. Não reescreva a receita aqui: a correção é aprovação humana;
-   - **tabela ausente no ouro** = o `gold_build.py` barrou a receita no portão de qualidade (achado `error` do `tools/sql_rules.py`, ex.: produto cartesiano): `TABELA_AUSENTE`, culpa da receita; recompile com `--exclude gold.<tabela>` para medir o resto;
-   - **falha no ouro que a receita não explica** (rodar a receita sobre a prata dá a coluna, ou não repete o grão, mas a tabela gravada falha) = a tabela gravada está velha ou o build errou: culpe o `gold_build.py` e mande rodar de novo a task da tabela;
-   - falha também na camada anterior = herdado: reporte uma vez, como "herdado", sem culpar o pipeline.
-4. **Atualidade:** diga a `load_date` de cada tabela. Carga antiga não é erro (o contrato não tem SLA), mas vai no relatório.
+   Com `--files`, o drift compara só colunas e tipos (Parquet não guarda nulidade, tamanho nem chaves) e cada tabela ganha a regra `obrigatorias.<tabela>` (nulos em colunas `required`). Tabela ou coluna ausente: `--exclude`, como no passo 1. Tabela ausente aparece como uma `COLUNA_REMOVIDA` por coluna: é um achado só, `TABELA_AUSENTE`. Regra **"não portável"** (lê o catálogo da origem) → `info`, fora do Y/Z; sugira trocá-la por `metric: rowCount`.
+2. **Completude** (contagem de linhas contra a anterior):
+   - **bronze × origem:** `_lake.loads.rows` contra o `COUNT(*)` atual na origem (SQL Server acima de 1 milhão de linhas: `SELECT SUM(rows) FROM sys.partitions WHERE object_id = OBJECT_ID('<schema.tabela>') AND index_id IN (0, 1)`). Menor → `CARGA_INCOMPLETA`, salvo se houver prova de que a origem cresceu depois da carga: as linhas que faltam têm **data** (da própria linha ou do pai) posterior ao `loaded_at`. Id acima do máximo da bronze não basta: uma carga cortada no fim tem a mesma cara. Maior → `CARGA_DUPLICADA` (confira a PK). Igual → confira também `COUNT(*) = COUNT(DISTINCT <pk>)`: duplicatas podem compensar linhas que faltam;
+   - **prata × bronze:** `rows` igual na mesma `load_date` (a prata nunca filtra). Diferente → `CARGA_INCOMPLETA`. O `changes` diz quantos valores cada regra do padrão mudou: reporte como `info`;
+   - **ouro:** o grão e as reconciliações já são regras do contrato do ouro.
+3. **Onde nasceu cada falha.** Rode o mesmo SQL compilado na camada anterior (na origem, sem `--dialect` e sem `--files`; o SQL da origem não tem `obrigatorias.*`: conte à mão os nulos das colunas `required`):
 
-Saída: mesmo formato, título `# Conformidade da <bronze|prata|ouro>: <banco> · ...` e cabeçalho `drift: X · regras: Y/Z (com obrigatorias.*) · completude: N/M tabelas` (no ouro, sem completude: as reconciliações estão nas regras). Acrescente `## Completude (<camada> × <anterior>)` com `| tabela | load_date | <camada> | <anterior> | resultado |` (no ouro, `## Reconciliação com a prata`, uma linha por regra de reconciliação) e, na tabela de regras, uma coluna `anterior` (passa / falha = herdado). Ao salvar: no mesmo `reports/<banco>/check.md`, uma seção `## <Origem|Bronze|Prata|Ouro>` por camada (substitua só a seção da camada conferida), com uma tabela de vereditos por camada no topo. Falhas vão para a `contract-triage` como qualquer outra.
+   | O que se vê | Culpa | O que dizer |
+   |---|---|---|
+   | A falha também está na anterior | herdado | Reporte uma vez, como herdado, sem culpar o job |
+   | Só na bronze | `bronze_load.py` | A carga estragou o dado |
+   | Só na prata | a limpeza | Qual regra do padrão, pelo `changes`. `changes` sem a coluna = defeito do `silver_transform.py`. O contrato não se afrouxa |
+   | Tabela ausente na prata, com PK repetida na bronze | herdado | A regra 9 do padrão parou a task, de propósito |
+   | Reconciliação do ouro falhando | a receita (`authoritativeDefinitions`) | Calcula diferente do que promete: sugira o `sql-review` na receita. Não a reescreva |
+   | Tabela ausente no ouro | a receita | O `gold_build.py` a barrou no portão (achado `error` do `sql_rules.py`). `--exclude gold.<tabela>` para medir o resto |
+   | Falha no ouro que a receita, rodada na prata, não reproduz | `gold_build.py` | A tabela gravada está velha ou o build errou: rodar a task de novo |
+
+   Tabela ausente vira um achado só, `TABELA_AUSENTE` (`error`), que conta 1 no drift.
+4. **Atualidade:** diga a `load_date` de cada tabela. Carga antiga não é erro (não há SLA), mas vai no relatório.
+
+**Saída:** o formato de sempre, com título `# Conformidade da <bronze|prata|ouro>: <banco> · ...`, cabeçalho `drift: X · regras: Y/Z · completude: N/M tabelas` (tabela ausente conta como não completa; no ouro, sem completude) e uma coluna `anterior` (passa / falha = herdado) nas tabelas de drift e de regras. Acrescente `## Completude (<camada> × <anterior>)`, com `| tabela | load_date | <camada> | <anterior> | resultado |`; no ouro, `## Reconciliação com a prata`, uma linha por regra. Ao salvar, a camada vira uma seção `## <Origem|Bronze|Prata|Ouro>` do mesmo `check.md`.
 
 ## 4. Veredito
 
@@ -73,7 +78,7 @@ Severidade de cada tipo de drift:
 
 | Mudança | Severidade | Por quê |
 |---|---|---|
-| `TABELA_AUSENTE`, `COLUNA_REMOVIDA`, `TIPO_MUDOU`, `FICOU_NULLABLE`, PK diferente, FK declarada ausente, `CARGA_INCOMPLETA`, `CARGA_DUPLICADA` | `error` | Quebra consumidores ou retira uma garantia |
+| `TABELA_AUSENTE`, `COLUNA_REMOVIDA`, `TIPO_MUDOU`, `FICOU_NULLABLE`, `PK_DIFERENTE`, `FK_AUSENTE`, `CARGA_INCOMPLETA`, `CARGA_DUPLICADA` | `error` | Quebra consumidores ou retira uma garantia |
 | `TAMANHO_MUDOU`, `unique` ausente, CHECK sumiu | `warning` | Pode truncar ou deixar passar dado que antes era barrado |
 | `COLUNA_NOVA`, `FICOU_NOT_NULL`, FK nova | `info` | Não quebra ninguém; o contrato só ficou desatualizado |
 

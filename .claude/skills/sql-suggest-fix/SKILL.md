@@ -15,10 +15,13 @@ Transforma um achado em correção pronta para o humano aplicar. **Você nunca a
    2. Estatísticas (`ANALYZE` / `UPDATE STATISTICS`).
    3. Índice novo, ou ajuste de índice existente.
    4. Mudança de modelo (particionamento, tabela agregada): só como recomendação, sem script.
+
+   No lake (DuckDB sobre Parquet) não existe índice nem estatística: para uma receita do ouro, o único remédio é reescrever a query.
 3. **Valide a reescrita sem executar nada:**
-   - `tools/sql_rules.py` na query nova: não pode introduzir achado `error`/`warning`;
+   - `tools/sql_rules.py` na query nova (com o dialeto do banco; `-d duckdb` para receita do ouro): não pode introduzir achado `error`/`warning`. As regras não pegam fan-out nem filtro errado: elas são o mínimo, não a prova;
    - plano estimado (`sql-explain-plan`) antes e depois: o operador problemático sumiu ou ficou mais barato?
    - **mesma semântica:** explique por que o resultado não muda. Se mudar de propósito (ex.: corrigir uma duplicação), diga exatamente o que muda.
+   - **receita do ouro:** rode a original e a nova sobre a prata (`tools/db.ps1 -Engine duckdb -Layer silver`) e compare os totais. Rode também a reconciliação do contrato do ouro (`contracts/<banco>/contract-gold.odcs.yaml`) contra o resultado novo: troque `gold.<tabela>` na `query` da regra por um `WITH` com a receita nova, rode na prata, e a regra que falhava tem de passar. Se o cabeçalho da receita promete algo que a prata não permite calcular (ex.: um filtro por uma coluna que não existe), diga isso e deixe a decisão para o humano. Entregue a receita nova na conversa, nunca em `pipelines/gold/` (trocar a receita é decisão humana). Só grave em arquivo se o usuário pedir: `reports/<banco>/<receita>_fixed.sql`.
 4. **Para índices,** antes de sugerir:
    - confira se já existe um índice parecido (`db-explore-schema`, passo 3): estender é melhor que duplicar;
    - considere o custo de escrita da tabela (`db-monitor-queries`: escritas e `user_updates`);
@@ -49,7 +52,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_posts_owner_user_id ON posts (owner_u
 **Proposta:** <reescrita | índice | estatística>
 <SQL antes / depois, ou script>
 **Validação:** regras OK · plano estimado <antes → depois> · semântica <igual | muda: …>
-**Como aplicar:** <quem roda, onde, janela recomendada>. Depois, rode `db-monitor-queries` para medir.
+**Como aplicar:** <quem roda, onde, janela recomendada>. Depois, rode `db-monitor-queries` para medir. Receita do ouro: o humano troca a receita em `pipelines/gold/<banco>/`, roda `pipelines/gold_build.py --database <banco> --table <tabela>` e o `contract-check` do ouro.
 ```
 
 Se nenhuma correção se justificar, diga isso. "Não mexer" é uma resposta válida.

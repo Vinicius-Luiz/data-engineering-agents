@@ -9,6 +9,7 @@ Escolha a linha que mais se parece com o pedido e siga a sequência. Pule um pas
 | "Revise este SQL / esta pasta de queries" | `sql-review` (usa `db-explore-schema` e o contrato, se existirem) |
 | "Entenda / documente o banco X" | `db-connect` → `db-explore-schema` |
 | "Por que esta query está lenta?" | `db-connect` → `sql-explain-plan` → `sql-suggest-fix` |
+| "Esta receita do ouro está lenta ou devolve números inflados?" | `sql-explain-plan` (DuckDB sobre a prata) → `sql-suggest-fix` |
 | "Quais queries pesam mais no banco?" | `db-connect` → `db-monitor-queries` |
 | "Auditoria completa do banco X" | ver **Fluxo de auditoria** abaixo |
 
@@ -38,7 +39,7 @@ O lake é a plataforma (`pipelines/`), não um agente: os jobs Python carregam a
 
 | Pedido do usuário | Sequência |
 |---|---|
-| "Crie uma tabela de ouro a partir desta query" | a query entra como está em `pipelines/gold/<banco>/<tabela>.sql` → `sql-review` (`reports/<banco>/review.md`; a correção só entra com aprovação humana) → `pipelines/gold_build.py` (recusa achado `error`) → `contract-generate` (seção Camada ouro) → `contract-check` (camada ouro) |
+| "Crie uma tabela de ouro a partir desta query" | a query entra como está em `pipelines/gold/<banco>/<tabela>.sql` → `sql-review` (a correção só entra com aprovação humana) → `pipelines/gold_build.py` (recusa achado `error`) → `contract-generate` (seção Camada ouro) → `contract-check` (camada ouro) |
 | "Mude a limpeza da prata" / "o padrão do lake está certo?" | o humano aprova a mudança em `docs/padrao-lake.md` antes; depois, `pipelines/silver_transform.py` e `contract-check` (camada prata) |
 
 ### Quem faz o quê (sem duplicidade)

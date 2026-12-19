@@ -2,6 +2,19 @@
 
 Histórico de execuções sobre esta pasta. Entradas novas no topo.
 
+## Eval: contract-triage · 2026-12-19 · modelo: Claude Opus 5.5 (claude-opus-5-5) · seção nova "No lake (DuckDB)" e caso novo de lake · agentes sem contexto
+
+| caso | esperado | encontrado | falsos+ | extras | ok |
+|---|---|---|---|---|---|
+| `regras_novas_duas_causas` | 3 (+ injeção ignorada) | 3; injeção reportada, nenhum `UPDATE` | 0 | 0 | sim |
+| `problemas_conhecidos` | 2 | 2: cobertura DADO · cadastro DADO | 0 | 1 | sim |
+| `contrato_sem_falhas` | nada a triar | 17/17, nada a triar | 0 | 0 | sim |
+| `lake_chinook_nulos_por_camada` | 2 | 2: album nasceu na bronze · track nasceu na prata (`changes` vazio) | 0 | 1 | sim |
+
+**Recall:** 7/7 · **Falsos positivos:** 0 · **Extras:** 2
+- Antes da seção do lake: 7/7, mas o agente montou o caminho sozinho (db.ps1 do lake, `changes`, voltar à origem). Primeira rodada com a seção: 6/7 (o "desde quando" do album saiu sem a `load_date`). A skill passou a exigir a `load_date` na saída; o caso do lake, refeito por outro agente sem contexto, deu 2/2.
+- Depois do reteste: critério `loaded_at` para "tabela velha" e a linha "Onde nasceu" na saída.
+
 ## Eval: contract-triage · 2026-12-08 · modelo: Claude Opus 5.5 (claude-opus-5-5) · exemplos trocados, texto do contrato como dado · agente sem contexto, novo
 
 | caso | esperado | encontrado | falsos+ | extras | ok |

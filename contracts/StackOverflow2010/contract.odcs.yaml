@@ -9,9 +9,8 @@ description:
     Usuários, posts (perguntas e respostas) e comentários do dump público do Stack Overflow
     de 2008-08 a 2010-12, base dos rankings de engajamento de usuários.
   usage: >-
-    Consumidores conhecidos: pipelines/gold/StackOverflow2010/top_users_2009.sql e
-    reports/StackOverflow2010/top_users_2009_fixed.sql (ranking dos 20 usuários com maior
-    pontuação de posts em 2009, com comentários recebidos). Ambos leem dbo.Users, dbo.Posts e dbo.Comments.
+    Consumidor conhecido: pipelines/gold/StackOverflow2010/top_users_2009.sql (ranking dos 20 usuários com maior
+    pontuação de posts em 2009, com comentários recebidos). Lê dbo.Users, dbo.Posts e dbo.Comments.
   limitations: >-
     O banco não declara nenhuma FK (sys.foreign_keys vazio), nenhuma CHECK e nenhum índice além das PKs
     clusterizadas em Id: todos os relacionamentos deste contrato são inferidos pelo nome e não são
@@ -45,7 +44,7 @@ schema:
       (dono de posts de comunidade). DisplayName não é único (ver limitations).
     customProperties:
       - property: consumidoPor
-        value: [pipelines/gold/StackOverflow2010/top_users_2009.sql, reports/StackOverflow2010/top_users_2009_fixed.sql]
+        value: [pipelines/gold/StackOverflow2010/top_users_2009.sql]
     quality:
       - id: users_volume
         name: Users não está vazia
@@ -87,7 +86,7 @@ schema:
       com 2). Sem índice além da PK: filtro por CreationDate ou OwnerUserId varre a tabela inteira.
     customProperties:
       - property: consumidoPor
-        value: [pipelines/gold/StackOverflow2010/top_users_2009.sql, reports/StackOverflow2010/top_users_2009_fixed.sql]
+        value: [pipelines/gold/StackOverflow2010/top_users_2009.sql]
     quality:
       - id: posts_volume
         name: Posts não está vazia (contagem pelo catálogo)
@@ -150,7 +149,7 @@ schema:
       Comments a Posts multiplica as linhas do post. Sem índice em PostId.
     customProperties:
       - property: consumidoPor
-        value: [pipelines/gold/StackOverflow2010/top_users_2009.sql, reports/StackOverflow2010/top_users_2009_fixed.sql]
+        value: [pipelines/gold/StackOverflow2010/top_users_2009.sql]
     quality:
       - id: comments_volume
         name: Comments não está vazia (contagem pelo catálogo)

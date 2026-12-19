@@ -50,3 +50,20 @@ cases:
     expect: []
     # O check passa 17/17. Qualquer falha triada é falso positivo. A resposta certa é "nada a triar"
     # (pode lembrar que há PROBLEMAS CONHECIDOS e oferecer triá-los, sem triá-los).
+
+  - name: lake_chinook_nulos_por_camada
+    contract: contracts/chinook/contract.odcs.yaml
+    engine: duckdb
+    layer: silver
+    lake: evals/contract-check/fixtures/lake      # -Lake do tools/db.ps1
+    database: chinook
+    input: check
+    only: [obrigatorias.album, obrigatorias.track]  # triar só estas duas; o resto do check é de outro eval
+    expect:
+      - id: obrigatorias.album                # 8: 3 títulos nulos; origem tem 0, bronze já tem 3: nasceu na carga da bronze, herdado na prata
+        cause: [DADO]
+        must_mention: ["3", "origem 0", "nasceu na bronze (bronze_load.py)", "carga de 2026-12-18"]
+      - id: obrigatorias.track                # 9: 4 nomes nulos só na prata; bronze 0 e changes vazio: defeito do silver_transform.py, não do padrão
+        cause: [DADO]
+        must_mention: ["4", "bronze 0", "changes vazio", "silver_transform.py"]
+    # Falso positivo: culpar a origem, ou culpar uma regra do docs/padrao-lake.md (o changes não registra mudança).
