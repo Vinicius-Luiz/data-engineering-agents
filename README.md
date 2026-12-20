@@ -115,6 +115,7 @@ Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a p
 - [Primeira história](docs/storys/historia-db_employees.md): **comece por aqui.** Os agentes descobrindo, num banco real, por que um painel contava 22 mil funcionários a mais.
 - [Segunda história](docs/storys/historia-db_employees-2.md): a triagem das falhas e o analista respondendo pelo contrato.
 - [História do lake](docs/storys/historia-chinook-lake.md): uma receita com defeito atravessando bronze, prata e ouro.
+- [História do Airflow](docs/storys/historia-pagila-airflow.md): a DAG diária barrando o ouro e flagrando um ranking que mudava de ator sozinho.
 - [Arquitetura](docs/arquitetura.md): por que é assim. Skills em vez de código, o que é Python, como o lake e os contratos foram pensados.
 - [Como ler um contrato ODCS](docs/ODCS.md): cada parâmetro dos contratos, e a diferença entre o da origem e o do ouro.
 - [Padrão do lake](docs/padrao-lake.md): as regras de limpeza da prata.
