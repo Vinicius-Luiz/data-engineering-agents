@@ -18,6 +18,7 @@ import argparse
 import datetime as dt
 import decimal
 import json
+import logging
 import shutil
 import sys
 from pathlib import Path
@@ -25,7 +26,9 @@ from pathlib import Path
 import polars as pl
 import yaml
 
-from bronze_load import ROOT, ContractError, publish, server, tables
+from bronze_load import ROOT, ContractError, publish, server, setup_logging, tables
+
+log = logging.getLogger("silver_transform")
 
 UNSIGNED = {pl.UInt8: pl.Int16, pl.UInt16: pl.Int32, pl.UInt32: pl.Int64, pl.UInt64: pl.Int64}
 
@@ -93,6 +96,7 @@ def transform(contract_path: Path, table_name: str, lake: Path) -> dict:
                                     key=lambda p: p.get("primaryKeyPosition", 0))]
 
     bronze = latest_partition(lake / "bronze" / srv["database"] / f"{schema}.{table}")   # regra 10
+    log.info("%s.%s: lendo a bronze %s", schema, table, bronze.name)
     required = frozenset(p["name"] for p in obj["properties"] if p.get("required"))
     scales = {p["name"]: k for p in obj["properties"] if (k := money_scale(p)) is not None}
     df, changes = clean(pl.read_parquet(bronze / "data.parquet"), required, scales)
@@ -100,6 +104,10 @@ def transform(contract_path: Path, table_name: str, lake: Path) -> dict:
         duplicated = df.height - df.select(pk).unique().height
         if duplicated:
             raise DuplicateKeyError(f"{schema}.{table}: {duplicated} linhas com PK {pk} repetida na bronze {bronze.name}")
+    for rule, n in changes.items():
+        log.info("%s.%s: padrão do lake, %s: %d valores", schema, table, rule, n)
+    if not changes:
+        log.info("%s.%s: nenhuma regra do padrão mudou valores", schema, table)
 
     final = lake / "silver" / srv["database"] / f"{schema}.{table}" / bronze.name
     staging = final.with_name(final.name + ".tmp")
@@ -117,6 +125,7 @@ def transform(contract_path: Path, table_name: str, lake: Path) -> dict:
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    log.info("%s.%s: %d linhas gravadas em %s", schema, table, df.height, final.relative_to(lake).as_posix())
     return manifest
 
 
@@ -132,12 +141,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.list:
             print("\n".join(tables(yaml.safe_load(args.contract.read_text(encoding="utf-8")))))
             return 0
-        m = transform(args.contract, args.table, args.lake)
+        setup_logging()
+        transform(args.contract, args.table, args.lake)
     except (ContractError, DuplicateKeyError) as e:
-        print(f"erro: {e}", file=sys.stderr)
+        log.error("%s", e)
         return 2
-    sys.stdout.reconfigure(encoding="utf-8")
-    print(f"{m['table']}: {m['rows']} linhas -> silver load_date={m['load_date']} · mudou: {sum(m['changes'].values())} valores")
     return 0
 
 

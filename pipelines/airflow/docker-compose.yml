@@ -1,0 +1,23 @@
+# Subir (no WSL, nesta pasta):  LAKE_VIEW_ROOT=$(wslpath -m ../../lake) docker compose up -d --build
+# UI: http://localhost:8080 (sem login: ambiente local)
+services:
+  airflow:
+    build: .
+    command: standalone
+    ports: ["8080:8080"]
+    volumes:
+      - ../..:/opt/project              # o repositório: DAGs, jobs, contratos, lake e o .env (lido pelos jobs)
+      - airflow-home:/opt/airflow       # metadados e logs sobrevivem a um restart
+    environment:
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/project/pipelines/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "4"           # máquina local: no máximo 4 tasks ao mesmo tempo
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      TZ: America/Sao_Paulo             # a partição load_date é a data local, não a UTC
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
+      PGHOST: host.docker.internal      # o PostgreSQL do Windows, visto de dentro do container
+      SQLCMDSERVER: host.docker.internal,1433   # o SQL Server do Windows (usuário e senha vêm do .env)
+      LAKE_VIEW_ROOT: ${LAKE_VIEW_ROOT:-}   # caminho do lake no Windows, gravado nas views do lake/gold.duckdb
+    extra_hosts: ["host.docker.internal:host-gateway"]
+volumes:
+  airflow-home:

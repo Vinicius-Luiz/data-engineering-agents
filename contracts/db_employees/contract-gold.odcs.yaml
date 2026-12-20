@@ -1,7 +1,7 @@
 apiVersion: v3.2.0
 kind: DataContract
 id: db_employees-ouro
-version: 0.1.0
+version: 0.1.1
 name: db_employees - camada ouro (RH)
 status: active
 description:
@@ -10,7 +10,10 @@ description:
     em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho de cada receita: receita com defeito aparece como
     regra falhando no contract-check.'
   limitations: 'Herdado da origem: d008, d009 e d010 sem lotações; salary.from_date termina em 2002-08-01; 3 cadastros de teste (ids 500000-500002). employee_total_compensation
-    soma amount, que o contrato da origem diz não ser aditivo: não há reconciliação possível até o dono decidir o que é ''compensação total''.'
+    soma amount, que o contrato da origem diz não ser aditivo: não há reconciliação possível até o dono decidir o que é ''compensação total''.
+    PROBLEMAS CONHECIDOS (não bloqueiam o portão da DAG): headcount_atual_por_departamento falha em 7 de 7 departamentos (2026-12-18)
+    porque a receita do dashboard conta quem já passou pelo departamento, não quem está lotado hoje (229.450 contra 207.114).
+    A correção da receita é de People Analytics, com revisão de SQL e aprovação humana.'
 servers:
 - server: lake-gold
   type: local

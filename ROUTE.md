@@ -41,6 +41,8 @@ O lake é a plataforma (`pipelines/`), não um agente: os jobs Python carregam a
 |---|---|
 | "Crie uma tabela de ouro a partir desta query" | a query entra como está em `pipelines/gold/<banco>/<tabela>.sql` → `sql-review` (a correção só entra com aprovação humana) → `pipelines/gold_build.py` (recusa achado `error`) → `contract-generate` (seção Camada ouro) → `contract-check` (camada ouro) |
 | "Mude a limpeza da prata" / "o padrão do lake está certo?" | o humano aprova a mudança em `docs/padrao-lake.md` antes; depois, `pipelines/silver_transform.py` e `contract-check` (camada prata) |
+| "Crie a DAG do banco X" / "revise esta DAG" | copie o formato de `pipelines/dags/db_employees.py` → `dag-review` |
+| "O portão da DAG bloqueou" | `contract-triage` (a falha está no log da task `portao_<camada>`) |
 
 ### Quem faz o quê (sem duplicidade)
 
@@ -52,6 +54,7 @@ O lake é a plataforma (`pipelines/`), não um agente: os jobs Python carregam a
 | `contract-triage` | explica a falha: desde quando, por quê, quem sofre e o próximo passo do humano | não corrige dado, receita nem contrato |
 | `contract-diff` | diz se uma mudança de contrato quebra consumidores | não gera contrato |
 | `contract-ask` | responde perguntas de negócio, preferindo o ouro, com prova independente | não cria tabelas nem muda receitas |
+| `dag-review` | confere se uma DAG segue o formato do lake (camadas mapeadas, portões, idempotência) | não confere dados (isso é o portão) nem revisa o SQL das receitas (`sql-review`) |
 
 O padrão de limpeza (`docs/padrao-lake.md`) não é de nenhum agente: o agente propõe com evidência, o humano aprova, o job aplica.
 

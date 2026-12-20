@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import os
 import re
 import shutil
@@ -29,6 +30,13 @@ import duckdb
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+log = logging.getLogger("bronze_load")
+
+
+def setup_logging() -> None:
+    """Log na linha de comando (nível pela env LOG_LEVEL, padrão INFO). No Airflow, o root já tem handler e isto não faz nada."""
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+                        format="%(asctime)s %(levelname)-7s %(name)s | %(message)s", datefmt="%H:%M:%S")
 
 
 class ContractError(Exception):
@@ -134,6 +142,8 @@ def load(contract_path: Path, table_name: str, load_date: str, lake: Path) -> di
     dt.date.fromisoformat(load_date)
 
     final = lake / "bronze" / srv["database"] / f"{schema}.{table}" / f"load_date={load_date}"
+    log.info("%s.%s: lendo %d colunas de %s:%s", schema, table, len(columns), srv["type"], srv["database"])
+    log.debug("colunas: %s", ", ".join(columns))
     staging = final.with_name(final.name + ".tmp")
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
@@ -155,6 +165,9 @@ def load(contract_path: Path, table_name: str, load_date: str, lake: Path) -> di
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    if rows == 0:
+        log.warning("%s.%s: 0 linhas copiadas. A tabela da origem está vazia?", schema, table)
+    log.info("%s.%s: %d linhas gravadas em %s (%.1fs)", schema, table, rows, final.relative_to(lake).as_posix(), manifest["seconds"])
     return manifest
 
 
@@ -172,12 +185,12 @@ def main(argv: list[str] | None = None) -> int:
             contract = yaml.safe_load(args.contract.read_text(encoding="utf-8"))
             print("\n".join(tables(contract)))
             return 0
+        setup_logging()
         load_env()
-        manifest = load(args.contract, args.table, args.load_date, args.lake)
+        load(args.contract, args.table, args.load_date, args.lake)
     except ContractError as e:
-        print(f"erro: {e}", file=sys.stderr)
+        log.error("%s", e)
         return 2
-    print(f"{manifest['table']}: {manifest['rows']} linhas -> load_date={manifest['load_date']} ({manifest['seconds']}s)")
     return 0
 
 

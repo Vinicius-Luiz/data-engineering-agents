@@ -22,18 +22,20 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import logging
 import shutil
 import sys
 from pathlib import Path
 
 import duckdb
 
-from bronze_load import ROOT, publish
+from bronze_load import ROOT, publish, setup_logging
 
 sys.path.insert(0, str(ROOT / "tools"))
 import sql_rules  # noqa: E402
 
 RECIPES = ROOT / "pipelines" / "gold"
+log = logging.getLogger("gold_build")
 
 
 class RecipeError(Exception):
@@ -68,6 +70,9 @@ def recipe(database: str, table: str) -> str:
         raise RecipeError(f"{path.name}: a receita precisa ser um único SELECT")
     findings, _ = sql_rules.check(sql, path.name, "duckdb")
     errors = [f for f in findings if f.severity == "error"]
+    for f in findings:
+        if f.severity != "error":
+            log.warning("%s: linha %s %s %s (não bloqueia)", path.name, f.line, f.rule, f.message)
     if errors:
         raise RecipeError(f"{path.name}: barrada pelo portão de qualidade: "
                           + "; ".join(f"linha {f.line} {f.rule} {f.message}" for f in errors))
@@ -89,6 +94,7 @@ def parquet_safe(con: duckdb.DuckDBPyConnection, sql: str) -> str:
 
 def build(database: str, table: str, load_date: str, lake: Path) -> dict:
     sql = recipe(database, table)
+    log.info("gold.%s: rodando a receita pipelines/gold/%s/%s.sql", table, database, table)
     dt.date.fromisoformat(load_date)
     final = lake / "gold" / database / f"gold.{table}" / f"load_date={load_date}"
     staging = final.with_name(final.name + ".tmp")
@@ -113,6 +119,10 @@ def build(database: str, table: str, load_date: str, lake: Path) -> dict:
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    log.info("gold.%s: prata usada: %s", table, ", ".join(f"{t} ({p})" for t, p in manifest["silver"].items()) or "nenhuma")
+    if rows == 0:
+        log.warning("gold.%s: a receita devolveu 0 linhas", table)
+    log.info("gold.%s: %d linhas gravadas em %s", table, rows, final.relative_to(lake).as_posix())
     return manifest
 
 
@@ -125,16 +135,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--load-date", default=dt.date.today().isoformat())
     parser.add_argument("--lake", type=Path, default=ROOT / "lake")
     args = parser.parse_args(argv)
-    sys.stdout.reconfigure(encoding="utf-8")
     try:
         if args.list:
             print("\n".join(p.stem for p in sorted((RECIPES / args.database).glob("*.sql"))))
             return 0
-        m = build(args.database, args.table, args.load_date, args.lake)
+        setup_logging()
+        build(args.database, args.table, args.load_date, args.lake)
     except (RecipeError, duckdb.Error) as e:
-        print(f"erro: {e}", file=sys.stderr)
+        log.error("%s", e)
         return 2
-    print(f"{m['table']}: {m['rows']} linhas -> gold load_date={m['load_date']}")
     return 0
 
 

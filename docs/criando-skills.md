@@ -74,7 +74,7 @@ Um arquivo, sem dependências desnecessárias, com `--help` claro. Adicione um t
 
 | Agente | Skills novas | Reaproveita |
 |---|---|---|
-| DAG reviewer | `dag-review` (Airflow/Dagster: retries, idempotência, `catchup`, `start_date`) | `sql-review` para o SQL chamado pelos DAGs |
+| ~~DAG reviewer~~ | **Feito**: `dag-review` confere o formato das DAGs do lake | `sql-review` para o SQL das receitas |
 | ~~Schema drift~~ | **Feito** pelo `contract-check` (banco × contrato) e pelo `contract-diff` (versão × versão) | — |
 | Data quality | Parcial: o `contract-generate` já propõe e testa regras. Falta exportar as regras do contrato para Soda ou Great Expectations | `contract-generate`, `contract-check` |
 | Cost optimizer | `db-cost-report` | `db-monitor-queries`, `sql-explain-plan`, `sql-suggest-fix` |

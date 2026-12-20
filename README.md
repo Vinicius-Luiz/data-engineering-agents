@@ -70,7 +70,7 @@ O resto do projeto:
 ROUTE.md           pedido → sequência de skills
 AGENTS.md          as regras do projeto, lidas pela IA em toda sessão (CLAUDE.md aponta para ele)
 tools/             o pouco que é código: regras SQL, compilador de contratos, consulta só leitura
-pipelines/         os jobs do lake: bronze_load.py, silver_transform.py, gold_build.py
+pipelines/         os jobs do lake (bronze_load.py, silver_transform.py, gold_build.py), o portão e as DAGs do Airflow
 docs/              arquitetura, padrão do lake, como criar skills e histórias de uso real
 evals/             casos de teste de cada skill e o histórico de resultados
 tests/             testes do código (pytest)
@@ -79,7 +79,7 @@ setup/             credenciais e o usuário só leitura
 
 ## O data lake local
 
-O lake simula uma plataforma de dados, para os agentes trabalharem sobre algo parecido com produção. Três jobs carregam as camadas, **uma tabela por execução**, o formato que cada task terá quando o Airflow entrar:
+O lake simula uma plataforma de dados, para os agentes trabalharem sobre algo parecido com produção. Três jobs carregam as camadas, **uma tabela por execução**:
 
 | Camada | Job | O que faz |
 |---|---|---|
@@ -87,7 +87,13 @@ O lake simula uma plataforma de dados, para os agentes trabalharem sobre algo pa
 | **prata** | [`silver_transform.py`](pipelines/silver_transform.py) | Limpa a bronze pelo [padrão do lake](docs/padrao-lake.md), as mesmas regras em toda tabela |
 | **ouro** | [`gold_build.py`](pipelines/gold_build.py) | Roda cada query de `pipelines/gold/<banco>/` sobre a prata. Se a query tiver um erro grave, como um produto cartesiano, a task falha |
 
-Para carregar um banco inteiro:
+Com o Airflow, a DAG [`lake_db_employees`](pipelines/dags/db_employees.py) roda as três camadas, uma task por tabela, e confere cada camada contra o contrato antes da próxima ([`contract_gate.py`](pipelines/contract_gate.py)). Regra `error` que falha para a DAG; problema conhecido (citado no `limitations` do contrato) só avisa. No fim, ela refaz as views do `lake/gold.duckdb`. Para subir, no WSL:
+
+```bash
+cd pipelines/airflow && LAKE_VIEW_ROOT=$(wslpath -m ../../lake) docker compose up -d --build
+```
+
+A UI fica em http://localhost:8080. Sem o Airflow, para carregar um banco inteiro:
 
 ```powershell
 $c = "contracts/db_employees/contract.odcs.yaml"

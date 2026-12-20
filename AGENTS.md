@@ -2,7 +2,7 @@
 
 Agentes de Data Engineering feitos de **skills em Markdown** que o LLM da sessão (Claude Code, Codex, Cursor...) executa. O LLM da sessão é o agente: não há chave de API nem loop em Python. Projeto em dupla (eu + Aron).
 
-Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dados ODCS** ("este dado cumpre o que promete?", com a triagem quando não cumpre) e **analista** ("o que os dados dizem?", respondendo pelo contrato).
+Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dados ODCS** ("este dado cumpre o que promete?", com a triagem quando não cumpre) **analista** ("o que os dados dizem?", respondendo pelo contrato) e **DAG reviewer** ("esta DAG segue o formato do lake?").
 
 ## Como trabalhar aqui
 
@@ -44,7 +44,8 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dad
 | `tools/sql_rules.py` | Regras determinísticas SR001-SR007 (`sqlglot`) |
 | `tools/contract_compile.py` | Contrato ODCS → SQL de checagem (drift + regras), em qualquer dialeto do `sqlglot`. Sem IA: o `contract-check` roda o SQL, não o escreve |
 | `tools/db.ps1` | Consulta read-only ao PostgreSQL/SQL Server, e ao DuckDB sobre o lake (`-Engine duckdb -Layer bronze|silver|gold`) |
-| `pipelines/` | Jobs do lake, uma tabela por execução (futuras tasks do Airflow): `bronze_load.py` (origem → bronze), `silver_transform.py` (bronze → prata, pelo `docs/padrao-lake.md`), `gold_build.py` (prata → ouro, pelas receitas `gold/<banco>/*.sql`) |
+| `pipelines/` | Jobs do lake, uma tabela por execução: `bronze_load.py` (origem → bronze), `silver_transform.py` (bronze → prata, pelo `docs/padrao-lake.md`), `gold_build.py` (prata → ouro, pelas receitas `gold/<banco>/*.sql`), `contract_gate.py` (portão: a camada cumpre o contrato?) e `lake_views.py` (views do `lake/gold.duckdb`) |
+| `pipelines/dags/` | DAGs do Airflow, uma por banco; `db_employees.py` é o formato que o `dag-review` confere. O Airflow roda em `pipelines/airflow/` (um container, no WSL) |
 | `pipelines/gold/<banco>/*.sql` | Receitas do ouro: as queries de negócio do time **como foram escritas**, certas ou não, só com a sintaxe traduzida para o DuckDB. São a entrada do `sql-review`; a correção só entra com aprovação humana. O `gold_build.py` recusa receita com achado `error` do `sql_rules.py` |
 | `docs/padrao-lake.md` | Regras de limpeza da prata: o agente propõe, o humano aprova, o job aplica |
 | `lake/` | Data lake local (`bronze/`, `silver/`, `gold/`), fora do git: só as pastas vão para o repositório |
