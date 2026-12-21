@@ -1,0 +1,82 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: pagila-ouro-actor_filmography_stats
+version: 0.2.0
+name: pagila - ouro - actor_filmography_stats
+status: draft
+description:
+  purpose: Top 20 atores por aluguéis, com a filmografia completa (total de filmes) e a posição no ranking. Gerada pela receita pipelines/gold/pagila/actor_filmography_stats.sql,
+    lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: Datas da prata em UTC. A tabela não tem id e é conferida pelo nome; há homônimos fora do top 20 (dois SUSAN DAVIS).
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/pagila/gold.actor_filmography_stats/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: actor_filmography_stats
+  physicalName: gold.actor_filmography_stats
+  physicalType: table
+  description: Top 20 atores por aluguéis, com a filmografia completa (total de filmes) e a posição no ranking.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/pagila/actor_filmography_stats.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - página pública de atores do site
+  quality:
+  - id: actor_filmography_stats_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 20 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: actor_filmography_stats_grao_unico
+    name: Uma linha por ator
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - ator
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: filmografia_completa
+    name: Total de filmes = filmes do ator em film_actor na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 11 (falha).'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.actor_filmography_stats g WHERE g.total_filmes <> (SELECT COUNT(*) FROM public.film_actor fa JOIN public.actor a ON
+      a.actor_id = fa.actor_id WHERE a.first_name || ' ' || a.last_name = g.ator)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: ator
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome e sobrenome.
+  - name: total_filmes
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Filmes do ator (filmografia).
+  - name: total_alugueis
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Aluguéis dos filmes do ator.
+  - name: posicao_ranking
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: DENSE_RANK por aluguéis.

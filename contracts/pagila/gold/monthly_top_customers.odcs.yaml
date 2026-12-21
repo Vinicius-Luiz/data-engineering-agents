@@ -1,0 +1,86 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: pagila-ouro-monthly_top_customers
+version: 0.2.0
+name: pagila - ouro - monthly_top_customers
+status: draft
+description:
+  purpose: Ranking mensal dos 20 clientes com maior receita em 2022. Gerada pela receita pipelines/gold/pagila/monthly_top_customers.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: 'Datas da prata em UTC. Pendente na origem: o pagamento é do cliente do aluguel ou de payment.customer_id (rental 4591).'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/pagila/gold.monthly_top_customers/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: monthly_top_customers
+  physicalName: gold.monthly_top_customers
+  physicalType: table
+  description: Ranking mensal dos 20 clientes com maior receita em 2022.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/pagila/monthly_top_customers.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - dashboard de retenção (analytics)
+  quality:
+  - id: monthly_top_customers_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 20 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: monthly_top_customers_grao_unico
+    name: Uma linha por customer_id
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - customer_id
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: receita_2022_por_cliente
+    name: Receita de cada cliente = pagamentos dos aluguéis de 2022 na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.monthly_top_customers g WHERE g.receita <> (SELECT COALESCE(SUM(p.amount), 0) FROM public.payment p JOIN public.rental
+      r ON r.rental_id = p.rental_id WHERE r.customer_id = g.customer_id AND r.rental_date >= TIMESTAMP '2022-01-01' AND r.rental_date < TIMESTAMP '2023-01-01')
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: customer_id
+    logicalType: integer
+    physicalType: integer
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Id do cliente.
+  - name: cliente
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Nome e sobrenome.
+  - name: qtd_alugueis
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Aluguéis em 2022.
+  - name: receita
+    logicalType: number
+    physicalType: decimal(38,2)
+    required: true
+    description: Pagamentos dos aluguéis de 2022.
+  - name: ranking
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: RANK por receita.

@@ -1,0 +1,86 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: adventureworks2025-ouro-territory_sales_summary
+version: 0.2.0
+name: AdventureWorks2025 - ouro - territory_sales_summary
+status: draft
+description:
+  purpose: Pedidos, receita e frete por território. Gerada pela receita pipelines/gold/AdventureWorks2025/territory_sales_summary.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: Receita = SubTotal (ou LineTotal nos itens); TotalDue inclui imposto e frete (coluna calculada na origem). Os dados terminam em 2025-06-29.
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/AdventureWorks2025/gold.territory_sales_summary/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: territory_sales_summary
+  physicalName: gold.territory_sales_summary
+  physicalType: table
+  description: Pedidos, receita e frete por território.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/AdventureWorks2025/territory_sales_summary.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - relatório regional trimestral (CFO)
+  quality:
+  - id: territory_sales_summary_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 10 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: territory_sales_summary_grao_unico
+    name: Uma linha por territorio
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - territorio
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: receita_sem_imposto_e_frete
+    name: Receita de cada território = SubTotal dos pedidos na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 10 (falha).'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.territory_sales_summary g WHERE g.receita_total <> (SELECT SUM(h.SubTotal) FROM Sales.SalesOrderHeader h JOIN Sales.SalesTerritory
+      t ON t.TerritoryID = h.TerritoryID WHERE t.Name = g.territorio)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: territorio
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome do território.
+  - name: regiao
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Grupo.
+  - name: total_pedidos
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Pedidos.
+  - name: receita_total
+    logicalType: number
+    physicalType: decimal(38,4)
+    required: true
+    description: Receita.
+  - name: frete_total
+    logicalType: number
+    physicalType: decimal(38,4)
+    required: true
+    description: Frete cobrado.

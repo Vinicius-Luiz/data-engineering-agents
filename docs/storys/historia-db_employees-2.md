@@ -28,7 +28,7 @@ Antes de escrever SQL, o analista leu o contrato:
 
 ### De que camada vem cada resposta
 
-No lake, a **bronze** é a cópia da origem, a **prata** é a bronze limpa e o **ouro** tem as tabelas prontas, feitas pelas queries do time. O analista prefere o ouro, mas antes roda as regras do [contrato do ouro](../../contracts/db_employees/contract-gold.odcs.yaml):
+No lake, a **bronze** é a cópia da origem, a **prata** é a bronze limpa e o **ouro** tem as tabelas prontas, feitas pelas queries do time. O analista prefere o ouro, mas antes roda as regras do [contratos do ouro](../../contracts/db_employees/gold/):
 
 | Tabela do ouro | Regras | O analista |
 |---|---|---|

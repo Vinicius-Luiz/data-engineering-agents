@@ -1,0 +1,77 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: adventureworks2025-ouro-salesperson_orders_report
+version: 0.2.0
+name: AdventureWorks2025 - ouro - salesperson_orders_report
+status: draft
+description:
+  purpose: Pedidos de vendedores desde 2023, com a receita. Gerada pela receita pipelines/gold/AdventureWorks2025/salesperson_orders_report.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: Receita = SubTotal (ou LineTotal nos itens); TotalDue inclui imposto e frete (coluna calculada na origem). Os dados terminam em 2025-06-29.
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/AdventureWorks2025/gold.salesperson_orders_report/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: salesperson_orders_report
+  physicalName: gold.salesperson_orders_report
+  physicalType: table
+  description: Pedidos de vendedores desde 2023, com a receita.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/AdventureWorks2025/salesperson_orders_report.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - acompanhamento semanal de metas (comercial)
+  quality:
+  - id: salesperson_orders_report_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: tabela não gerada (receita barrada pelo portão de qualidade).'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: salesperson_orders_report_grao_unico
+    name: Uma linha por SalesOrderID
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: tabela não gerada (receita barrada pelo portão de qualidade).'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - SalesOrderID
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: pedidos_de_vendedor_desde_2023
+    name: Pedidos = pedidos com vendedor desde 2023 na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: não medida (tabela não gerada).'
+    type: sql
+    query: SELECT ABS((SELECT COUNT(*) FROM gold.salesperson_orders_report) - (SELECT COUNT(*) FROM Sales.SalesOrderHeader WHERE SalesPersonID IS NOT NULL
+      AND OrderDate >= TIMESTAMP '2023-01-01'))
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: SalesOrderID
+    logicalType: integer
+    physicalType: integer
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Id do pedido.
+  - name: OrderDate
+    logicalType: timestamp
+    physicalType: timestamp
+    description: Data do pedido.
+  - name: vendedor
+    logicalType: string
+    physicalType: varchar
+    description: Vendedor do pedido.
+  - name: TotalDue
+    logicalType: number
+    physicalType: decimal(19,4)
+    description: Valor faturado (SubTotal + TaxAmt + Freight).

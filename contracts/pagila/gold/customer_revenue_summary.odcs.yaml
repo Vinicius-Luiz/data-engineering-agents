@@ -1,0 +1,78 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: pagila-ouro-customer_revenue_summary
+version: 0.2.0
+name: pagila - ouro - customer_revenue_summary
+status: draft
+description:
+  purpose: Aluguéis e receita por cliente em 2022. Gerada pela receita pipelines/gold/pagila/customer_revenue_summary.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: 'Datas da prata em UTC. Pendente na origem: o pagamento é do cliente do aluguel ou de payment.customer_id (rental 4591). A tabela não tem id
+    e é conferida pelo nome; há homônimos fora do top 20 (dois SUSAN DAVIS).'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/pagila/gold.customer_revenue_summary/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: customer_revenue_summary
+  physicalName: gold.customer_revenue_summary
+  physicalType: table
+  description: Aluguéis e receita por cliente em 2022.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/pagila/customer_revenue_summary.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - campanhas de fidelização (CRM)
+  quality:
+  - id: customer_revenue_summary_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 599 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: customer_revenue_summary_grao_unico
+    name: Uma linha por cliente
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - cliente
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: alugueis_2022_por_cliente
+    name: Aluguéis de cada cliente = aluguéis de 2022 na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 1 (falha).'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.customer_revenue_summary g WHERE g.total_alugueis <> (SELECT COUNT(*) FROM public.rental r JOIN public.customer c ON
+      c.customer_id = r.customer_id WHERE c.first_name || ' ' || c.last_name = g.cliente AND r.rental_date >= TIMESTAMP '2022-01-01' AND r.rental_date <
+      TIMESTAMP '2023-01-01')
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: cliente
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome e sobrenome.
+  - name: total_alugueis
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Aluguéis do cliente em 2022.
+  - name: receita_total
+    logicalType: number
+    physicalType: decimal(38,2)
+    required: true
+    description: Pagamentos desses aluguéis.

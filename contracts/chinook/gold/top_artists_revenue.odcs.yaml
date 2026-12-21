@@ -1,0 +1,87 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: chinook-ouro-top_artists_revenue
+version: 0.2.0
+name: chinook - ouro - top_artists_revenue
+status: draft
+description:
+  purpose: Top 10 artistas por receita acumulada. Gerada pela receita pipelines/gold/chinook/top_artists_revenue.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: Receita = SUM(unit_price * quantity) das linhas de venda.
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/chinook/gold.top_artists_revenue/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: top_artists_revenue
+  physicalName: gold.top_artists_revenue
+  physicalType: table
+  description: Top 10 artistas por receita acumulada.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/chinook/top_artists_revenue.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - painel executivo de royalties (analytics)
+  quality:
+  - id: top_artists_revenue_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 10 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: top_artists_revenue_grao_unico
+    name: Uma linha por artista
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - artista
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: receita_por_artista
+    name: Receita de cada artista = receita das suas faixas na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.top_artists_revenue g WHERE g.receita_total <> (SELECT SUM(il.unit_price * il.quantity) FROM public.invoice_line il
+      JOIN public.track t ON t.track_id = il.track_id JOIN public.album al ON al.album_id = t.album_id JOIN public.artist ar ON ar.artist_id = al.artist_id
+      WHERE ar.name = g.artista)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: artista
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome do artista.
+  - name: total_albums
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Álbuns com venda.
+  - name: total_faixas
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Faixas vendidas.
+  - name: receita_total
+    logicalType: number
+    physicalType: decimal(38,2)
+    required: true
+    description: Receita do artista.
+  - name: posicao
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: DENSE_RANK por receita.

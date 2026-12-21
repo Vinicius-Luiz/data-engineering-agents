@@ -41,7 +41,7 @@ O `contract-check` conferiu cada camada contra o seu contrato e contra a camada 
 
 ## Ouro: o número infla
 
-O [contrato do ouro](../../contracts/chinook/contract-gold.odcs.yaml) tem uma regra de reconciliação: a receita de cada gênero no ouro tem de bater com a prata. Ela falhou nos **24 gêneros**. **NÃO CUMPRE.** As outras 15 regras passaram, inclusive as das outras três tabelas.
+O [contrato do ouro](../../contracts/chinook/gold/genre_revenue_breakdown.odcs.yaml) tem uma regra de reconciliação: a receita de cada gênero no ouro tem de bater com a prata. Ela falhou nos **24 gêneros**. **NÃO CUMPRE.** As outras 15 regras passaram, inclusive as das outras três tabelas.
 
 Como a prata estava certa, o erro só podia estar na receita.
 

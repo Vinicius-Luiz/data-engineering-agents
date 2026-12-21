@@ -28,7 +28,7 @@ DATABASE = "db_employees"
 PIPELINES = Path(__file__).resolve().parents[1]
 ROOT = PIPELINES.parent
 CONTRACT = ROOT / "contracts" / DATABASE / "contract.odcs.yaml"
-CONTRACT_GOLD = ROOT / "contracts" / DATABASE / "contract-gold.odcs.yaml"
+CONTRACT_GOLD = ROOT / "contracts" / DATABASE / "gold"   # um contrato por tabela do ouro
 sys.path.insert(0, str(PIPELINES))
 
 

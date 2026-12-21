@@ -1,0 +1,81 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: db_employees-ouro-department_headcount_salary
+version: 0.2.0
+name: db_employees - ouro - department_headcount_salary
+status: active
+description:
+  purpose: Headcount e salário médio ATUAL por departamento (lotação e salário vigentes). Gerada pela receita pipelines/gold/db_employees/department_headcount_salary.sql,
+    lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: 'Herdado da origem: d008, d009 e d010 sem lotações; salary.from_date termina em 2002-08-01; 3 cadastros de teste (ids 500000-500002). PROBLEMAS
+    CONHECIDOS (não bloqueiam o portão da DAG): headcount_atual_por_departamento falha em 7 de 7 departamentos (2026-12-18) porque a receita do dashboard
+    conta quem já passou pelo departamento, não quem está lotado hoje (229.450 contra 207.114). A correção da receita é de People Analytics, com revisão de
+    SQL e aprovação humana.'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/db_employees/gold.department_headcount_salary/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: department_headcount_salary
+  physicalName: gold.department_headcount_salary
+  physicalType: table
+  description: Headcount e salário médio ATUAL por departamento (lotação e salário vigentes).
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/db_employees/department_headcount_salary.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - relatório de headcount por departamento (RH)
+  quality:
+  - id: department_headcount_salary_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 7 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: department_headcount_salary_grao_unico
+    name: Uma linha por departamento
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - departamento
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: headcount_atual_por_departamento
+    name: Headcount de cada departamento = lotações vigentes com salário vigente na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 7 (falha).'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.department_headcount_salary g WHERE g.total_funcionarios <> (SELECT COUNT(DISTINCT de.employee_id) FROM employees.department_employee
+      de JOIN employees.department d ON d.id = de.department_id JOIN employees.salary s ON s.employee_id = de.employee_id AND s.to_date = DATE '9999-01-01'
+      WHERE de.to_date = DATE '9999-01-01' AND d.dept_name = g.departamento)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: departamento
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome do departamento.
+  - name: total_funcionarios
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Funcionários com lotação vigente no departamento e salário vigente.
+  - name: salario_medio
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Média do salário vigente desses funcionários.

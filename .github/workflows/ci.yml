@@ -37,7 +37,7 @@ jobs:
       - name: 2/3 · Contratos seguem o padrão ODCS v3.2.0
         run: |
           total=0; falhas=0
-          for f in contracts/*/*.odcs.yaml; do
+          for f in contracts/*/*.odcs.yaml contracts/*/gold/*.odcs.yaml; do
             total=$((total+1))
             if out=$(check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json "$f" 2>&1); then
               echo "✅ $f"
@@ -48,12 +48,14 @@ jobs:
           done
           if [ "$falhas" -eq 0 ]; then st="✅"; else st="❌"; fi
           echo "| Padrão ODCS | $st $((total-falhas)) de $total contratos válidos |" >> "$GITHUB_STEP_SUMMARY"
+          if python tools/contract_index.py --check; then ix="✅ em dia"; else ix="❌ desatualizado: rode python tools/contract_index.py"; falhas=$((falhas+1)); fi
+          echo "| Índice dos contratos | $ix |" >> "$GITHUB_STEP_SUMMARY"
           [ "$falhas" -eq 0 ]
 
       - name: 3/3 · Contratos viram SQL de checagem
         run: |
           total=0; falhas=0; linhas=""
-          for f in contracts/*/*.odcs.yaml; do
+          for f in contracts/*/*.odcs.yaml contracts/*/gold/*.odcs.yaml; do
             total=$((total+1))
             if sql=$(python tools/contract_compile.py "$f" 2>err.txt); then
               n=$(grep -c " AS regra," <<< "$sql" || true)

@@ -78,7 +78,7 @@ A revisão também trouxe outros achados. O principal: uma query soma os salári
 
 A query do painel é a receita da tabela `gold.department_headcount_salary`, gravada no ouro a partir da prata. A prata está certa, mas a tabela sai com os mesmos 229.450.
 
-O contrato do ouro, [contract-gold.odcs.yaml](../../contracts/db_employees/contract-gold.odcs.yaml), tem uma regra que recalcula o headcount atual na prata e compara: `headcount_atual_por_departamento` **falha nos 7 departamentos**. As outras 22 regras do ouro passam. O contrato aponta a mesma culpada que o revisor: a receita.
+O contrato do ouro dessa tabela, [department_headcount_salary.odcs.yaml](../../contracts/db_employees/gold/department_headcount_salary.odcs.yaml), tem uma regra que recalcula o headcount atual na prata e compara: `headcount_atual_por_departamento` **falha nos 7 departamentos**. As outras 22 regras do ouro passam. O contrato aponta a mesma culpada que o revisor: a receita.
 
 ## Confira você mesmo no DBeaver
 

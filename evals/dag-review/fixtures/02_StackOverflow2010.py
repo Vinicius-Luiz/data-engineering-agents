@@ -1,4 +1,4 @@
-"""DAG do lake do northwind: bronze → portão → prata → portão → ouro → portão → views.
+"""DAG do lake do StackOverflow2010: bronze → portão → prata → portão → ouro → portão → views.
 
 Cada camada é uma task mapeada (.expand), uma instância por tabela do contrato (bronze e prata) ou por
 receita (ouro); a lista sai do contrato e de pipelines/gold/, então tabela nova vira task nova sem mexer aqui.
@@ -10,7 +10,6 @@ para a DAG (sem retry); warning e problema conhecido (id citado no limitations d
 Sem deferrable/reschedule: esses modos liberam o worker enquanto uma task ESPERA algo externo (sensor, job
 remoto). Aqui toda task é Python trabalhando, do início ao fim, e não há nada a esperar.
 
-Formato que o dag-review confere em DAGs de outros bancos (.claude/skills/dag-review/SKILL.md).
 """
 
 from __future__ import annotations
@@ -22,11 +21,11 @@ from pathlib import Path
 from airflow.sdk.exceptions import AirflowFailException
 from airflow.sdk import dag, get_current_context, task
 
-DATABASE = "northwind"
+DATABASE = "StackOverflow2010"
 PIPELINES = Path(__file__).resolve().parents[1]
 ROOT = PIPELINES.parent
 CONTRACT = ROOT / "contracts" / DATABASE / "contract.odcs.yaml"
-CONTRACT_GOLD = ROOT / "contracts" / DATABASE / "contract-gold.odcs.yaml"
+CONTRACT_GOLD = ROOT / "contracts" / DATABASE / "gold"   # um contrato por tabela do ouro
 sys.path.insert(0, str(PIPELINES))
 
 
@@ -58,7 +57,7 @@ def label(name: str) -> None:
     tags=["lake", DATABASE],
     doc_md=__doc__,
 )
-def lake_northwind():
+def lake_StackOverflow2010():
     @task
     def tabelas() -> list[str]:
         import yaml
@@ -100,13 +99,12 @@ def lake_northwind():
     lista = tabelas()
     (
         bronze.expand(tabela=lista)
-        >> portao.override(task_id="portao_bronze")(str(CONTRACT), "bronze")
         >> prata.expand(tabela=lista)
         >> portao.override(task_id="portao_prata")(str(CONTRACT), "silver")
         >> ouro.expand(tabela=receitas())
-        >> portao.override(task_id="portao_ouro")(str(CONTRACT_GOLD), "gold")
         >> views()
+        >> portao.override(task_id="portao_ouro")(str(CONTRACT_GOLD), "gold")
     )
 
 
-lake_northwind()
+lake_StackOverflow2010()

@@ -37,7 +37,8 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dad
 
 | Caminho | O que é |
 |---|---|
-| `contracts/<banco>/` | Contratos ODCS: `contract.odcs.yaml` (origem, bronze e prata) e `contract-gold.odcs.yaml` (ouro) |
+| `contracts/<banco>/` | Contratos ODCS: `contract.odcs.yaml` (origem, bronze e prata) e `gold/<tabela>.odcs.yaml` (ouro, um por tabela) |
+| `contracts/INDEX.md` | Índice: uma linha por contrato. **Comece por ele** e abra só o contrato que a pergunta precisa. Gerado por `tools/contract_index.py` |
 | `reports/<banco>/` | Só sob pedido: relatórios salvos dos agentes (`review.md`, `check.md` com uma seção por camada, `triage.md`, `answers.md`). Descartáveis |
 | `ROUTE.md` | Roteador: pedido → skills |
 | `.claude/skills/` | Biblioteca de skills (uma pasta por skill, `SKILL.md`) |

@@ -43,7 +43,7 @@ Pedido sobre o lake ("a prata cumpre o contrato?", "o ouro bate?"): cada camada 
 |---|---|---|---|
 | bronze | `contract.odcs.yaml` | a origem | `bronze_load.py` |
 | prata (`silver`) | `contract.odcs.yaml` | a bronze | `silver_transform.py` (pelo `docs/padrao-lake.md`) |
-| ouro (`gold`) | `contract-gold.odcs.yaml` | a prata, pelas regras de reconciliação | `gold_build.py` + `pipelines/gold/<banco>/*.sql` |
+| ouro (`gold`) | `gold/<tabela>.odcs.yaml` (um por tabela) | a prata, pelas regras de reconciliação | `gold_build.py` + `pipelines/gold/<banco>/*.sql` |
 
 1. **Contrato na camada** (no lugar dos passos 1 e 2):
    ```powershell

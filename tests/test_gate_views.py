@@ -76,6 +76,23 @@ def test_coluna_removida_bloqueia(tmp_path, lake):
     assert not ok and any(level == logging.ERROR and "COLUNA_REMOVIDA" in msg for level, msg in found)
 
 
+def test_pasta_de_contratos_confere_todos_e_bloqueia_se_um_falha(tmp_path, lake):
+    pasta = tmp_path / "gold"
+    pasta.mkdir()
+    contract(tmp_path, nulos("warning")).rename(pasta / "a.odcs.yaml")
+    contract(tmp_path, nulos("error")).rename(pasta / "b.odcs.yaml")
+    argv = ["--contract", str(pasta), "--layer", "bronze", "--database", "loja", "--lake", str(lake)]
+    assert cg.main(argv) == 1
+    (pasta / "b.odcs.yaml").unlink()
+    assert cg.main(argv) == 0
+
+
+def test_indice_dos_contratos_em_dia():
+    sys.path.insert(0, str(ROOT / "tools"))
+    import contract_index
+    assert contract_index.main(["--check"]) == 0, "rode python tools/contract_index.py"
+
+
 def test_views_na_carga_mais_recente_sem_tocar_outros_bancos(lake):
     con = duckdb.connect(str(lake / "gold.duckdb"))
     con.execute("CREATE SCHEMA outro_bronze; CREATE VIEW outro_bronze.t AS SELECT 1 AS x")

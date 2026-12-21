@@ -158,21 +158,21 @@ Valide **sempre** contra o schema oficial guardado no projeto:
 
 Erro de validação: corrija o YAML. Não entregue contrato inválido.
 
-## Camada ouro do lake (`contract-gold.odcs.yaml`)
+## Camada ouro do lake (`gold/<tabela>.odcs.yaml`)
 
 O ouro não tem catálogo: cada tabela é o resultado de uma receita (`pipelines/gold/<banco>/<tabela>.sql`, rodada pelo `pipelines/gold_build.py`), e o contrato promete o que a receita entrega. As diferenças para o contrato da origem:
-- **servidor:** `type: local`, `format: parquet`, `path: lake/gold/<banco>/gold.*/load_date=*/data.parquet` (o compilador lê `local` como DuckDB);
-- **tabela:** uma entrada por receita, `physicalName: gold.<tabela>`, `authoritativeDefinitions: [{type: transformationImplementation, url: <caminho do .sql>}]` e o `consumidoPor` do cabeçalho da receita. Receita barrada pelo portão do `gold_build.py` também entra, com as colunas do `DESCRIBE` da query;
+- **servidor:** `type: local`, `format: parquet`, `path: lake/gold/<banco>/gold.<tabela>/load_date=*/data.parquet` (o compilador lê `local` como DuckDB);
+- **tabela:** um contrato por receita, com uma tabela só: `physicalName: gold.<tabela>`, `authoritativeDefinitions: [{type: transformationImplementation, url: <caminho do .sql>}]` e o `consumidoPor` do cabeçalho da receita. Receita barrada pelo portão do `gold_build.py` também entra, com as colunas do `DESCRIBE` da query;
 - **colunas:** do `DESCRIBE gold.<tabela>` (`tools/db.ps1 -Engine duckdb -Layer gold`; `physicalType` = tipo do DuckDB). `required: true` se a coluna não tem nulos; `description` pelo que a receita calcula, sem ir além dela;
 - **chave:** o grão da receita (colunas do `GROUP BY`, ou a PK da origem) vira `primaryKey` **e** a regra `<tabela>_grao_unico` (`metric: duplicateValues`), porque Parquet não garante chave;
 - **regras:** `<tabela>_tem_linhas` (`metric: rowCount`) e pelo menos uma **reconciliação com a prata** (`type: sql`, `dimension: accuracy`): o que o cabeçalho da receita promete, calculado direto na prata (o `-Layer gold` também a monta), conferido nos dois sentidos: linha a mais e linha que sumiu. É ela que pega uma receita que multiplica linhas ou perde um filtro. **Exceção ao passo 2:** reconciliação que falha **fica** no contrato, com o valor medido na `description`, porque o defeito é da receita, não do dado. Tolerância só para arredondamento por linha (`mustBeLessThan: 1`);
-- **`limitations`:** as ressalvas da origem que tocam o ouro e as decisões que a receita assumiu.
+- **`limitations`:** só as ressalvas da origem que tocam esta tabela e as decisões que a receita assumiu.
 
-Arquivo: `contracts/<banco>/contract-gold.odcs.yaml`, `status: draft`, validado como o da origem.
+Arquivo: `contracts/<banco>/gold/<tabela>.odcs.yaml`, `id: <banco>-ouro-<tabela>`, `status: draft`, validado como o da origem.
 
 ## Saída
 
-Só um arquivo, no padrão ODCS: `contracts/<banco>/contract.odcs.yaml` (no ouro, `contract-gold.odcs.yaml`), validado e com `status: draft`. Não crie relatórios ao lado dele.
+Só um arquivo, no padrão ODCS: `contracts/<banco>/contract.odcs.yaml` (no ouro, um `gold/<tabela>.odcs.yaml` por receita), validado e com `status: draft`. Depois rode `.\.venv\Scripts\python tools/contract_index.py` para o contrato entrar no `contracts/INDEX.md`. Não crie outros arquivos ao lado dele.
 
 Ao usuário, responda na conversa:
 - **escopo:** N tabelas · M colunas · R regras · K relacionamentos · validação ODCS v3.2.0 OK;

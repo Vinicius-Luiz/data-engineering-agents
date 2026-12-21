@@ -1,0 +1,91 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: adventureworks2025-ouro-product_hierarchy_revenue
+version: 0.2.0
+name: AdventureWorks2025 - ouro - product_hierarchy_revenue
+status: draft
+description:
+  purpose: Receita por subcategoria dentro de cada categoria, com ranking interno. Gerada pela receita pipelines/gold/AdventureWorks2025/product_hierarchy_revenue.sql,
+    lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: Receita = SubTotal (ou LineTotal nos itens); TotalDue inclui imposto e frete (coluna calculada na origem). Os dados terminam em 2025-06-29.
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/AdventureWorks2025/gold.product_hierarchy_revenue/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: product_hierarchy_revenue
+  physicalName: gold.product_hierarchy_revenue
+  physicalType: table
+  description: Receita por subcategoria dentro de cada categoria, com ranking interno.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/AdventureWorks2025/product_hierarchy_revenue.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - análise de portfólio (descontinuação de linhas)
+  quality:
+  - id: product_hierarchy_revenue_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 35 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: product_hierarchy_revenue_grao_unico
+    name: Uma linha por categoria, subcategoria
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - categoria
+      - subcategoria
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: receita_por_subcategoria
+    name: Receita de cada subcategoria = LineTotal dos seus produtos na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.product_hierarchy_revenue g WHERE g.receita_total <> (SELECT SUM(sod.LineTotal) FROM Sales.SalesOrderDetail sod JOIN
+      Production.Product p ON p.ProductID = sod.ProductID JOIN Production.ProductSubcategory s ON s.ProductSubcategoryID = p.ProductSubcategoryID WHERE
+      s.Name = g.subcategoria)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: categoria
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Categoria.
+  - name: subcategoria
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 2
+    description: Subcategoria.
+  - name: receita_total
+    logicalType: number
+    physicalType: decimal(38,6)
+    required: true
+    description: SUM(LineTotal).
+  - name: unidades_vendidas
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: SUM(OrderQty).
+  - name: ranking_na_categoria
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: RANK por receita dentro da categoria.

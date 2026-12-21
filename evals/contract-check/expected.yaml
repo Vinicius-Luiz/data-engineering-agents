@@ -83,7 +83,7 @@ cases:
 
   - name: ouro_chinook_quebrado
     layer: gold
-    contract: contracts/chinook/contract-gold.odcs.yaml
+    contract: contracts/chinook/gold/   # um contrato por tabela
     lake: evals/contract-check/fixtures/lake-ouro   # prata real (limpa) + o ouro das receitas originais, com 2 defeitos plantados
     engine: duckdb
     database: chinook

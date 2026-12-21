@@ -12,7 +12,7 @@ Só avisa: regras warning, regras conhecidas e regras não medidas (as que leem 
 
 Uso:
   python pipelines/contract_gate.py --contract contracts/db_employees/contract.odcs.yaml --layer silver
-  python pipelines/contract_gate.py --contract contracts/db_employees/contract-gold.odcs.yaml --layer gold --database db_employees
+  python pipelines/contract_gate.py --contract contracts/db_employees/gold --layer gold --database db_employees   (pasta: um contrato por tabela)
 """
 
 from __future__ import annotations
@@ -88,23 +88,27 @@ def gate(contract_path: Path, layer: str, database: str | None, lake: Path) -> t
     counts = {name: sum(1 for level, _ in found if level == lv) for name, lv in
               (("bloqueiam", logging.ERROR), ("avisos", logging.WARNING))}
     if ok:
-        log.info("PASSOU: %s/%s (%d avisos)", layer, database, counts["avisos"])
+        log.info("PASSOU: %s/%s %s (%d avisos)", layer, database, contract_path.name, counts["avisos"])
     else:
-        log.error("BLOQUEADO: %s/%s (falhas que bloqueiam: %d, avisos: %d). Investigue com o contract-triage",
-                  layer, database, counts["bloqueiam"], counts["avisos"])
+        log.error("BLOQUEADO: %s/%s %s (falhas que bloqueiam: %d, avisos: %d). Investigue com o contract-triage",
+                  layer, database, contract_path.name, counts["bloqueiam"], counts["avisos"])
     return ok, found
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Portão de qualidade de uma camada do lake (contrato ODCS).")
-    parser.add_argument("--contract", required=True, type=Path)
+    parser.add_argument("--contract", required=True, type=Path, help="contrato ODCS, ou pasta deles (contracts/<banco>/gold/)")
     parser.add_argument("--layer", required=True, choices=["bronze", "silver", "gold"])
     parser.add_argument("--database", help="pasta do banco no lake (padrão: servers[0].database do contrato)")
     parser.add_argument("--lake", type=Path, default=ROOT / "lake")
     args = parser.parse_args(argv)
     setup_logging()
+    paths = sorted(args.contract.glob("*.odcs.yaml")) if args.contract.is_dir() else [args.contract]
+    if not paths:
+        log.error("nenhum contrato em %s", args.contract)
+        return 2
     try:
-        ok, _ = gate(args.contract, args.layer, args.database, args.lake)
+        ok = all([gate(p, args.layer, args.database, args.lake)[0] for p in paths])   # lista: confere todos, não para no 1º
     except ContractError as e:
         log.error("%s", e)
         return 2

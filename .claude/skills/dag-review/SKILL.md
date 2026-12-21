@@ -10,7 +10,7 @@ A referência é `pipelines/dags/db_employees.py`. Esta skill confere se outra D
 ## Passos
 
 1. Leia a DAG inteira e a referência. Descubra o `<banco>` pela DAG.
-2. Confira se existem os arquivos que ela usa: `contracts/<banco>/contract.odcs.yaml`, `contracts/<banco>/contract-gold.odcs.yaml` e `pipelines/gold/<banco>/*.sql`. Arquivo que falta é achado DR003.
+2. Confira se existem os arquivos que ela usa: `contracts/<banco>/contract.odcs.yaml`, `contracts/<banco>/gold/*.odcs.yaml` (um por receita) e `pipelines/gold/<banco>/*.sql`. Arquivo que falta é achado DR003.
 3. Se o Airflow estiver no ar, confira se a DAG carrega (pasta `pipelines/airflow`, no WSL):
    ```bash
    docker compose exec airflow airflow dags list-import-errors
@@ -21,7 +21,7 @@ A referência é `pipelines/dags/db_employees.py`. Esta skill confere se outra D
 | id | Severidade | O formato exige | Exemplo de desvio |
 |---|---|---|---|
 | DR001 | error | Ordem `bronze → portao_bronze → prata → portao_prata → ouro → portao_ouro → views`. Nenhuma camada roda sem o portão da anterior, e as views vêm por último | prata ligada direto à bronze; views antes do `portao_ouro` |
-| DR002 | error | Portão que bloqueia de verdade: `contract_gate` com o contrato da camada (`contract.odcs.yaml` na bronze e na prata, `contract-gold.odcs.yaml` no ouro), `retries=0`, código 1 vira falha da task | `try/except` que engole a falha; `trigger_rule="all_done"` ou `none_failed` depois do portão; ouro conferido com o contrato da origem |
+| DR002 | error | Portão que bloqueia de verdade: `contract_gate` com o contrato da camada (`contract.odcs.yaml` na bronze e na prata, a pasta `contracts/<banco>/gold` no ouro), `retries=0`, código 1 vira falha da task | `try/except` que engole a falha; `trigger_rule="all_done"` ou `none_failed` depois do portão; ouro conferido com o contrato da origem |
 | DR003 | error | Cada camada é `.expand()`, com a lista lida do contrato (`bronze_load.tables`) e das receitas (`pipelines/gold/<banco>/*.sql`) | lista fixa no código (tabela esquecida ou fora do contrato); um loop `for` criando tasks |
 | DR004 | error | A task só chama o `main()` de um job de `pipelines/` (`bronze_load`, `silver_transform`, `gold_build`, `contract_gate`, `lake_views`) | SQL, `polars`/`duckdb` ou conexão com banco dentro da task; job duplicado na DAG |
 | DR005 | error | Idempotência: a partição é a data da run (`dag_run.run_after`), e repetir a run regrava a mesma partição | `datetime.now()`/`date.today()` como `load_date`; escrita que acrescenta em vez de substituir |
@@ -46,7 +46,7 @@ A referência é `pipelines/dags/db_employees.py`. Esta skill confere se outra D
 
 | # | id | sev | linha | achado | correção |
 |---|---|---|---|---|---|
-| 1 | DR002 | error | 88 | o portão do ouro usa contract.odcs.yaml | trocar por contract-gold.odcs.yaml |
+| 1 | DR002 | error | 88 | o portão do ouro usa contract.odcs.yaml | trocar por CONTRACT_GOLD (a pasta gold/) |
 ```
 
 O veredito é **NÃO SEGUE** quando há pelo menos um achado `error`. Sem achados, escreva só o cabeçalho e "Nenhum desvio do formato."

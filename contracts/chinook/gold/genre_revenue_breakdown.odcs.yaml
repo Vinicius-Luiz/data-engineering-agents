@@ -1,0 +1,76 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: chinook-ouro-genre_revenue_breakdown
+version: 0.2.0
+name: chinook - ouro - genre_revenue_breakdown
+status: draft
+description:
+  purpose: Receita e faturas por gênero. Gerada pela receita pipelines/gold/chinook/genre_revenue_breakdown.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: '''Playlist ativa'' não existe no banco: definição pendente com o dono. Receita = SUM(unit_price * quantity) das linhas de venda.'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/chinook/gold.genre_revenue_breakdown/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: genre_revenue_breakdown
+  physicalName: gold.genre_revenue_breakdown
+  physicalType: table
+  description: Receita e faturas por gênero.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/chinook/genre_revenue_breakdown.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - relatório trimestral de licenciamento (gravadoras)
+  quality:
+  - id: genre_revenue_breakdown_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 24 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: genre_revenue_breakdown_grao_unico
+    name: Uma linha por genero
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - genero
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: receita_por_genero
+    name: Receita de cada gênero = receita das linhas de venda do gênero na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 24 (falha).'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.genre_revenue_breakdown g WHERE g.receita_total <> (SELECT SUM(il.unit_price * il.quantity) FROM public.invoice_line
+      il JOIN public.track t ON t.track_id = il.track_id JOIN public.genre ge ON ge.genre_id = t.genre_id WHERE ge.name = g.genero)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: genero
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome do gênero.
+  - name: receita_total
+    logicalType: number
+    physicalType: decimal(38,2)
+    required: true
+    description: Receita das faixas do gênero.
+  - name: total_faturas
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Faturas distintas.

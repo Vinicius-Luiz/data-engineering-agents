@@ -47,12 +47,14 @@ Em verde, o que os contratos daqui já trazem.
 
 ## Os contratos deste projeto
 
-Os contratos do projeto ficam em `contracts/<banco>/` e seguem o padrão [ODCS v3.2.0](https://bitol-io.github.io/open-data-contract-standard/latest/). Cada banco tem dois:
+Os contratos do projeto ficam em `contracts/<banco>/` e seguem o padrão [ODCS v3.2.0](https://bitol-io.github.io/open-data-contract-standard/latest/). Cada banco tem:
 
 - `contract.odcs.yaml`: a **origem**. O mesmo contrato confere o banco, a bronze e a prata, porque as camadas mantêm os nomes.
-- `contract-gold.odcs.yaml`: o **ouro**, as tabelas geradas pelas queries de `pipelines/gold/<banco>/`.
+- `gold/<tabela>.odcs.yaml`: o **ouro**, **um contrato por tabela**. Cada tabela é um produto de dados, gerado por uma query de `pipelines/gold/<banco>/`, com dono, status e problemas conhecidos próprios.
 
-Os dois têm os mesmos 4 blocos. O que muda é o servidor e o tipo de regra. Os exemplos abaixo são do db_employees.
+Um contrato por tabela mantém cada arquivo pequeno (~1 mil tokens): o agente lê só o que a pergunta precisa, em vez do banco inteiro. Para achar a tabela, ele começa pelo [contracts/INDEX.md](../contracts/INDEX.md), uma linha por contrato, gerado por `tools/contract_index.py` (o CI falha se ele estiver desatualizado).
+
+Os dois tipos têm os mesmos 4 blocos. O que muda é o servidor e o tipo de regra. Os exemplos abaixo são do db_employees.
 
 ## 1. Cabeçalho: quem é o contrato
 

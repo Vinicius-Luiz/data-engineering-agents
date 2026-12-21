@@ -1,0 +1,70 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: chinook-ouro-artists_catalog_coverage
+version: 0.2.0
+name: chinook - ouro - artists_catalog_coverage
+status: draft
+description:
+  purpose: Artistas do catálogo sem nenhuma venda. Gerada pela receita pipelines/gold/chinook/artists_catalog_coverage.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/chinook/gold.artists_catalog_coverage/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: artists_catalog_coverage
+  physicalName: gold.artists_catalog_coverage
+  physicalType: table
+  description: Artistas do catálogo sem nenhuma venda.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/chinook/artists_catalog_coverage.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - decisão editorial de remoção ou promoção de catálogo
+  quality:
+  - id: artists_catalog_coverage_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 110 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: artists_catalog_coverage_grao_unico
+    name: Uma linha por artist_id
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - artist_id
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: artista_listado_sem_venda
+    name: Nenhum artista listado tem venda na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.artists_catalog_coverage g WHERE EXISTS (SELECT 1 FROM public.album al JOIN public.track t ON t.album_id = al.album_id
+      JOIN public.invoice_line il ON il.track_id = t.track_id WHERE al.artist_id = g.artist_id)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: artist_id
+    logicalType: integer
+    physicalType: integer
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Id do artista.
+  - name: artista
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Nome do artista.

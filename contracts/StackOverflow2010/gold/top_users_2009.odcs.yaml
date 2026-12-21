@@ -1,20 +1,21 @@
 apiVersion: v3.2.0
 kind: DataContract
-id: stackoverflow2010-ouro
-version: 0.1.0
-name: StackOverflow2010 - camada ouro (engajamento)
+id: stackoverflow2010-ouro-top_users_2009
+version: 0.2.0
+name: StackOverflow2010 - ouro - top_users_2009
 status: draft
 description:
-  purpose: Ranking de engajamento em 2009, gerado pela query de negócio do time (pipelines/gold/StackOverflow2010/), lendo a prata.
-  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Cada tabela é gerada por pipelines/gold_build.py a partir da receita
-    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho de cada receita: receita com defeito aparece como
-    regra falhando no contract-check.'
+  purpose: 'Top 20 usuários mais engajados em 2009: pontuação dos posts e comentários recebidos; usuários sem post também devem aparecer. Gerada pela receita
+    pipelines/gold/StackOverflow2010/top_users_2009.sql, lendo a prata.'
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
   limitations: 'Posts com OwnerUserId = 0 (sem dono em Users) ficam fora. DisplayName não é único: a tabela é conferida por (DisplayName, Reputation).'
 servers:
 - server: lake-gold
   type: local
   environment: dev
-  path: lake/gold/StackOverflow2010/gold.*/load_date=*/data.parquet
+  path: lake/gold/StackOverflow2010/gold.top_users_2009/load_date=*/data.parquet
   format: parquet
 schema:
 - name: top_users_2009

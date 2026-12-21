@@ -1,0 +1,71 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: pagila-ouro-film_rental_benchmark
+version: 0.2.0
+name: pagila - ouro - film_rental_benchmark
+status: draft
+description:
+  purpose: Filmes com aluguéis acima da média por filme. Gerada pela receita pipelines/gold/pagila/film_rental_benchmark.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: Datas da prata em UTC.
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/pagila/gold.film_rental_benchmark/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: film_rental_benchmark
+  physicalName: gold.film_rental_benchmark
+  physicalType: table
+  description: Filmes com aluguéis acima da média por filme.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/pagila/film_rental_benchmark.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - relatório semanal de reposição de estoque
+  quality:
+  - id: film_rental_benchmark_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 475 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: film_rental_benchmark_grao_unico
+    name: Uma linha por title
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - title
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: acima_da_media
+    name: Todo filme listado está acima da média de aluguéis por filme da prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.film_rental_benchmark g WHERE g.total_alugueis <= (SELECT AVG(n) FROM (SELECT COUNT(*) AS n FROM public.rental r JOIN
+      public.inventory i ON i.inventory_id = r.inventory_id GROUP BY i.film_id) x)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: title
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Título.
+  - name: total_alugueis
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Aluguéis do filme.

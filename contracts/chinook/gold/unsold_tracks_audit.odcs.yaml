@@ -1,0 +1,103 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: chinook-ouro-unsold_tracks_audit
+version: 0.2.0
+name: chinook - ouro - unsold_tracks_audit
+status: draft
+description:
+  purpose: Faixas do catálogo nunca vendidas. Gerada pela receita pipelines/gold/chinook/unsold_tracks_audit.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/chinook/gold.unsold_tracks_audit/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: unsold_tracks_audit
+  physicalName: gold.unsold_tracks_audit
+  physicalType: table
+  description: Faixas do catálogo nunca vendidas.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/chinook/unsold_tracks_audit.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - auditoria de limpeza de catálogo e licenças
+  quality:
+  - id: unsold_tracks_audit_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 1519 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: unsold_tracks_audit_grao_unico
+    name: Uma linha por track_id
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - track_id
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: faixa_listada_sem_venda
+    name: Nenhuma faixa listada tem venda na prata
+    description: 'Reconciliação com a prata: o que o cabeçalho da receita promete. Observado em 2026-12-18: diferença 0.'
+    type: sql
+    query: SELECT COUNT(*) FROM gold.unsold_tracks_audit g WHERE EXISTS (SELECT 1 FROM public.invoice_line il WHERE il.track_id = g.track_id)
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: track_id
+    logicalType: integer
+    physicalType: integer
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Id da faixa.
+  - name: name
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Nome.
+  - name: album_id
+    logicalType: integer
+    physicalType: integer
+    required: true
+    description: Álbum.
+  - name: media_type_id
+    logicalType: integer
+    physicalType: integer
+    required: true
+    description: Tipo de mídia.
+  - name: genre_id
+    logicalType: integer
+    physicalType: integer
+    required: true
+    description: Gênero.
+  - name: composer
+    logicalType: string
+    physicalType: varchar
+    description: Compositor.
+  - name: milliseconds
+    logicalType: integer
+    physicalType: integer
+    required: true
+    description: Duração.
+  - name: bytes
+    logicalType: integer
+    physicalType: integer
+    required: true
+    description: Tamanho.
+  - name: unit_price
+    logicalType: number
+    physicalType: decimal(10,2)
+    required: true
+    description: Preço de catálogo.

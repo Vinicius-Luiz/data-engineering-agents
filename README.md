@@ -58,7 +58,8 @@ A pergunta que mais importa é: **posso apagar?**
 
 | Pasta | O que tem | Pode apagar? |
 |---|---|---|
-| [`contracts/<banco>/`](contracts/) | Os contratos: `contract.odcs.yaml` (origem, bronze e prata) e `contract-gold.odcs.yaml` (ouro) | **Não.** O humano assina |
+| [`contracts/<banco>/`](contracts/) | Os contratos: `contract.odcs.yaml` (origem, bronze e prata) e `gold/<tabela>.odcs.yaml` (ouro, um por tabela) | **Não.** O humano assina |
+| [`contracts/INDEX.md`](contracts/INDEX.md) | Índice dos contratos, uma linha por tabela: onde o agente (e você) começa a procurar | Sim. `tools/contract_index.py` recria |
 | [`pipelines/gold/<banco>/`](pipelines/gold/) | As queries de negócio do time, como foram escritas, certas ou não | **Não.** Correção só com aprovação humana |
 | `reports/<banco>/` | Relatórios salvos dos agentes. Só existe quando você pede ("salve o relatório") | **Sim.** Rodar o agente de novo reescreve |
 | `lake/` | Os dados das camadas, em Parquet | Sim. Fica fora do git; os jobs recriam |
@@ -125,7 +126,7 @@ Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a p
 
 ```powershell
 .\.venv\Scripts\python -m pytest -q
-.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json contracts/*/*.odcs.yaml
+.\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json contracts/*/*.odcs.yaml contracts/*/gold/*.odcs.yaml
 ```
 
 Mudou uma skill? Peça à IA "use a skill eval-skills em <skill>" antes e depois da mudança, e compare com o `RESULTS.md` da pasta de evals.

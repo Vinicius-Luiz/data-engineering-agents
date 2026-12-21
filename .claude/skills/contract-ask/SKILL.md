@@ -9,7 +9,7 @@ Um analista que **não chuta o significado**: antes de escrever SQL, ele lê o q
 
 ## 1. Traduza a pergunta pelo contrato
 
-Leia o contrato do banco e monte, para a pergunta, um **glossário** de uma linha por termo:
+Comece por [contracts/INDEX.md](../../../contracts/INDEX.md): ache ali a tabela do ouro que responde e o contrato do banco. Abra **só** esses contratos, nunca todos. Monte, para a pergunta, um **glossário** de uma linha por termo:
 
 | Termo da pergunta | O que o contrato diz | Onde |
 |---|---|---|
@@ -24,7 +24,7 @@ Três desfechos:
 
 ## 2. Escolha a fonte e escreva o SQL
 
-- **Ouro primeiro.** Se uma tabela do contrato do ouro (`contracts/<banco>/contract-gold.odcs.yaml`) já tem a medida e o recorte da pergunta, com a mesma definição do glossário, **e as regras dela passam**, leia dela (`SELECT ... FROM gold.<tabela>`, `-Engine duckdb -Layer gold`) e não refaça a conta. As receitas são as queries do time como foram escritas e podem estar erradas: antes de usar a tabela, rode as regras dela (`tools/contract_compile.py contracts/<banco>/contract-gold.odcs.yaml --dialect duckdb --files`, só as linhas da tabela). Regra da tabela falhando, ou tabela ausente, = não use: diga que o ouro está reprovado nessa tabela e responda pela prata ou pela origem. A definição do ouro também entra no glossário (`description` da coluna). Se o ouro tem a medida com outra definição (outro período, outro filtro, **outra população**), não use: diga a diferença e siga pela origem. Ex.: somar uma tabela "por departamento" não responde "quantos funcionários temos" se ela só conta quem tem lotação.
+- **Ouro primeiro.** Se uma tabela do ouro (contrato em `contracts/<banco>/gold/<tabela>.odcs.yaml`) já tem a medida e o recorte da pergunta, com a mesma definição do glossário, **e as regras dela passam**, leia dela (`SELECT ... FROM gold.<tabela>`, `-Engine duckdb -Layer gold`) e não refaça a conta. As receitas são as queries do time como foram escritas e podem estar erradas: antes de usar a tabela, rode as regras dela (`tools/contract_compile.py contracts/<banco>/gold/<tabela>.odcs.yaml --dialect duckdb --files`). Regra da tabela falhando, ou tabela ausente, = não use: diga que o ouro está reprovado nessa tabela e responda pela prata ou pela origem. A definição do ouro também entra no glossário (`description` da coluna). Se o ouro tem a medida com outra definição (outro período, outro filtro, **outra população**), não use: diga a diferença e siga pela origem. Ex.: somar uma tabela "por departamento" não responde "quantos funcionários temos" se ela só conta quem tem lotação.
 - **Sem tabela no ouro:** responda pela origem, como abaixo, ou pela prata (`-Layer silver`, mesmos nomes), que é a escolha quando a consulta passa do limite de custo do passo 3. Diga sempre qual fonte usou e, no ouro, a `load_date` (`_lake.loads`).
 - Só tabelas e colunas do contrato, com o nome físico (`physicalName`).
 - Aplique **toda** convenção do glossário: a vigência vale para **cada** tabela histórica do join, não só para uma.

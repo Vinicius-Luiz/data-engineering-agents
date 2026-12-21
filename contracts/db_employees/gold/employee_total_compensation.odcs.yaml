@@ -1,0 +1,73 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: db_employees-ouro-employee_total_compensation
+version: 0.2.0
+name: db_employees - ouro - employee_total_compensation
+status: active
+description:
+  purpose: Compensação total por funcionário, para auditoria. Gerada pela receita pipelines/gold/db_employees/employee_total_compensation.sql, lendo a prata.
+  usage: 'Consumo analítico pelo DuckDB (tools/db.ps1 -Engine duckdb -Layer gold). Gerada por pipelines/gold_build.py a partir da receita
+    em authoritativeDefinitions, lendo a prata. As regras de reconciliação são a promessa do cabeçalho da receita: receita com defeito aparece
+    como regra falhando no contract-check.'
+  limitations: 'Herdado da origem: d008, d009 e d010 sem lotações; salary.from_date termina em 2002-08-01; 3 cadastros de teste (ids 500000-500002). A tabela
+    soma amount, que o contrato da origem diz não ser aditivo: não há reconciliação possível até o dono decidir o que é ''compensação total''.'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  path: lake/gold/db_employees/gold.employee_total_compensation/load_date=*/data.parquet
+  format: parquet
+schema:
+- name: employee_total_compensation
+  physicalName: gold.employee_total_compensation
+  physicalType: table
+  description: Compensação total por funcionário, para auditoria.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/db_employees/employee_total_compensation.sql
+    description: Receita que gera a tabela (pipelines/gold_build.py).
+  customProperties:
+  - property: consumidoPor
+    value:
+    - auditoria de compensação (RH)
+  quality:
+  - id: employee_total_compensation_tem_linhas
+    name: Tabela não vazia
+    description: 'Observado em 2026-12-18: 20 linhas.'
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: employee_total_compensation_grao_unico
+    name: Uma linha por id
+    description: 'Grão prometido pela tabela. Observado em 2026-12-18: 0 duplicatas.'
+    metric: duplicateValues
+    arguments:
+      properties:
+      - id
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  properties:
+  - name: id
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Id do funcionário.
+  - name: funcionario
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Nome.
+  - name: hire_date
+    logicalType: date
+    physicalType: date
+    required: true
+    description: Data de contratação.
+  - name: compensacao_total
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: 'SUM(amount) de todos os períodos (amount não é aditivo: ver limitations).'

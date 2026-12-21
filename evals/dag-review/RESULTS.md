@@ -1,3 +1,11 @@
+## Eval: dag-review · 2026-12-20 · modelo: claude-opus-5-5 · conferência estrutural (ouro em contrato por tabela)
+
+| caso | esperado | encontrado | falsos+ | extras | ok |
+|---|---|---|---|---|---|
+| 01 a 07 | o mesmo gabarito | `diff` de cada fixture contra a referência: só os desvios plantados diferem; `CONTRACT_GOLD` (pasta `gold/`) igual à referência em todas | 0 | 0 | ✅ |
+
+**Não é uma nova execução da skill.** A mudança só trocou o caminho do contrato do ouro na referência, nas fixtures e na skill (DR002, passo 2). A fixture 02 passou de northwind (removido do projeto) para StackOverflow2010, com os mesmos defeitos (DR001). Rode o eval completo numa sessão nova.
+
 ## Eval: dag-review · 2026-12-19 · modelo: claude-opus-5-5
 
 | caso | esperado | encontrado | falsos+ | extras | ok |

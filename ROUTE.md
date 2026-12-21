@@ -31,7 +31,7 @@ Regra: o agente **nunca** muda `status` para `active` sozinho. Contrato é uma p
 
 | Pedido do usuário | Sequência |
 |---|---|
-| Pergunta de negócio sobre os dados ("quantos funcionários temos hoje?", "salário médio de Sales") | `contract-ask` (lê do ouro quando uma tabela dele responde; precisa do contrato do banco; sem contrato, `contract-generate` antes) |
+| Pergunta de negócio sobre os dados ("quantos funcionários temos hoje?", "salário médio de Sales") | `contract-ask` (começa pelo `contracts/INDEX.md` e abre só o contrato da tabela que responde; sem contrato, `contract-generate` antes) |
 
 ## Lake local: bronze → prata → ouro
 

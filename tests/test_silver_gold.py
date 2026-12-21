@@ -100,7 +100,7 @@ def test_gold_recipe_must_be_a_single_select(tmp_path, monkeypatch, sql):
 RECIPES = sorted(gb.RECIPES.glob("*/*.sql"))
 
 
-BLOCKED = {"northwind/freight_cost_by_customer", "AdventureWorks2025/salesperson_orders_report"}   # produto cartesiano (SR002)
+BLOCKED = {"AdventureWorks2025/salesperson_orders_report"}   # produto cartesiano (SR002)
 
 
 @pytest.mark.parametrize("path", RECIPES, ids=lambda p: f"{p.parent.name}/{p.stem}")
@@ -115,7 +115,7 @@ def test_project_recipes_pass_the_gate_or_are_blocked(path):
 
 @pytest.mark.parametrize("path", RECIPES, ids=lambda p: f"{p.parent.name}/{p.stem}")
 def test_every_recipe_has_a_table_in_the_gold_contract(path):
-    contract = yaml.safe_load((gb.ROOT / "contracts" / path.parent.name / "contract-gold.odcs.yaml").read_text(encoding="utf-8"))
+    contract = yaml.safe_load((gb.ROOT / "contracts" / path.parent.name / "gold" / f"{path.stem}.odcs.yaml").read_text(encoding="utf-8"))
     urls = {d["url"] for o in contract["schema"] for d in o.get("authoritativeDefinitions", [])}
     assert f"pipelines/gold/{path.parent.name}/{path.name}" in urls
 
