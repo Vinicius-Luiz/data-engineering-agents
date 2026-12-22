@@ -1,22 +1,27 @@
 ---
 name: eval-skills
-description: Avalia uma skill contra os casos conhecidos em evals/<skill>/ (fixtures + expected.yaml) e reporta recall e falsos positivos. Use depois de mudar uma skill, ou quando o usuário perguntar se uma skill está boa.
+description: Avalia uma skill contra os casos conhecidos em evals/<skill>/ (casos.md + gabarito.yaml), sem banco, e reporta recall e falsos positivos na conversa. Use depois de mudar uma skill, ou quando o usuário perguntar se uma skill está boa.
 ---
 
 # eval-skills
 
-Skills em Markdown não têm teste unitário: elas são avaliadas por casos. Cada caso é um arquivo de entrada com problemas conhecidos (ou limpo) e o que a skill **deve** encontrar.
+Skills em Markdown não têm teste unitário: elas são avaliadas por casos. Cada skill tem dois arquivos:
+
+- `evals/<skill>/casos.md`: a prova. Uma seção `## Caso NN` por caso, com a entrada (SQL, DAG, contrato ou o resultado das consultas, já como texto).
+- `evals/<skill>/gabarito.yaml`: as respostas. O cabeçalho explica como pontuar.
+
+O eval não usa banco nem lake. Quando a skill consultaria algo, o caso já traz o resultado: o que se avalia é o julgamento, não a consulta.
 
 ## Passos
 
-1. Leia `evals/<skill>/expected.yaml`. O cabeçalho dele explica o formato.
-2. Para **cada caso**, execute a skill **como faria para o usuário**, sem olhar o `expected.yaml` antes de concluir. Olhar o gabarito antes invalida o eval.
-   - Use o `dialect` do caso.
-   - Casos com `modes: [agent]` exigem que você use ferramentas para ler outros arquivos da pasta (ex.: a definição de uma tabela).
-3. **Pontue cada caso** (se o cabeçalho do `expected.yaml` define outro formato, como `cause` e `must_mention`, ele vale): um item de `expect` está coberto se algum achado seu bate com **todos** os campos informados (`rule`, `category` (uma da lista), `lines` (intervalo), `min_severity`). Em casos `expect_none`, qualquer achado `warning` ou `error` é falso positivo.
+1. Leia `casos.md` inteiro. **Não abra o `gabarito.yaml` antes de responder todos os casos**: olhar antes invalida o eval.
+2. Para **cada caso**, execute a skill **como faria para o usuário**, no formato de saída dela, usando o que o caso traz no lugar das consultas.
+3. Leia o `gabarito.yaml` e **pontue cada caso** pelas regras do cabeçalho. Em casos `expect_none`, qualquer achado `warning` ou `error` é falso positivo.
 4. Registre os **extras** (achados fora do gabarito em casos com problema). Não contam contra a skill, mas leia-os: ruído aqui vira ruído para o usuário.
 
 ## Saída
+
+Responda **na conversa**. Não grave o resultado em arquivo: uma resposta salva ao lado da prova vira cola na próxima execução. Para comparar antes e depois de uma mudança, rode o eval duas vezes na mesma conversa.
 
 ```markdown
 ## Eval: <skill> · <data> · modelo: <o seu>
@@ -25,14 +30,17 @@ Skills em Markdown não têm teste unitário: elas são avaliadas por casos. Cad
 **Falhas:** caso → o que faltou ou sobrou, e a hipótese de por quê.
 ```
 
-Guarde o resultado em `evals/<skill>/RESULTS.md`, no topo. **Mantenha só as 3 execuções mais recentes**: apague as mais antigas, que continuam no histórico do git. Cada entrada traz a tabela e no máximo 5 linhas de comentário.
+## Regras contra vazamento
+
+- **Casos usam só o domínio fictício `loja`**, nunca um banco do projeto: a skill não pode acertar por já conhecer os dados.
+- **Exemplo de skill não sai de caso de eval**, e caso não copia exemplo de skill. Se coincidirem, troque nomes e convenções no caso.
+- **Entrada e resposta em arquivos separados.** `casos.md` não dá dica da resposta (nada de nome de caso como `pk_duplicada`).
+- **Até 10 casos por skill**, cada um cobrindo um erro diferente, com só as linhas necessárias.
 
 ## Também existe a parte determinística
 
-`tests/test_sql_rules.py` (pytest) garante as regras SR001-SR007 sem LLM:
+`tests/test_sql_rules.py` (pytest) confere, sem LLM, os itens do gabarito do `sql-review` que citam uma regra SR00X:
 
 ```powershell
 .\.venv\Scripts\python -m pytest -q
 ```
-
-Rode sempre que mexer em `tools/sql_rules.py`.

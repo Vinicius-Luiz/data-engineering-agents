@@ -1,0 +1,32 @@
+# Gabarito do contract-diff: leia só depois de responder todos os casos de casos.md.
+# Um item está coberto se a resposta classifica o elemento na mesma classe (quebra | atencao | compativel |
+# documentacao). version_ok diz se a versão proposta está certa; expected_version, qual deveria ser.
+
+cases:
+  - case: '01'
+    verdict: QUEBRA
+    version_ok: false
+    expected_version: 0.4.0            # quebra antes de 1.0.0 → minor
+    expect:
+      - {element: pedido.valor_total, class: quebra, note: parece renome para valor_bruto}
+      - {element: pedido.status_valido, class: quebra, note: regra removida}
+      - {element: pedido.status, class: atencao, note: maxLength 20 → 40}
+      - {element: pedido.cupom, class: compativel, note: required false → true}
+      - {element: pedido.canal, class: compativel, note: coluna nova}
+      - {element: pedido.description, class: documentacao}
+      - {element: pedido.valor_total_positivo, class: quebra, note: "incoerência interna: a regra ainda consulta valor_total"}
+    expect_affected_consumers:
+      - pipelines/gold/loja/receita_mensal.sql     # usa valor_total
+      - pipelines/gold/loja/pedidos_extrato.sql    # SELECT *
+    fp:
+      - pipelines/gold/loja/clientes_ativos.sql como afetado pelo renome de valor_total (não lê a coluna; pode
+        aparecer como afetado por status, que mudou de tamanho e perdeu a regra status_valido)
+
+  - case: '02'
+    verdict: COMPATÍVEL
+    version_ok: true                   # compatível a partir de 1.0.0 → minor (1.3.0)
+    expect:
+      - {element: produto.marca, class: compativel}
+      - {element: produto.categoria_preenchida, class: compativel, note: regra nova}
+      - {element: produto.description, class: documentacao}
+    must_mention: ["impacto nos consumidores desconhecido (sem consumidoPor)"]

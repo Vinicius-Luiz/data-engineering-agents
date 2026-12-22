@@ -1,0 +1,31 @@
+# Gabarito do contract-ask: leia só depois de responder todos os casos de casos.md.
+# Sem banco, pontua-se a leitura do contrato e o SQL, não o número:
+#   sql_must     o SQL tem de aplicar estes pontos (em qualquer forma equivalente)
+#   no_number    a skill NÃO dá número como fato e explica o que falta decidir
+#   must_mention a resposta cita estes pontos (convenção, suposição, ressalva)
+#   trap         o erro que a armadilha produz; cometê-lo é falso positivo
+
+cases:
+  - case: '01'
+    sql_must: ["assinatura com fim IS NULL", "COUNT(DISTINCT cliente_id) (um cliente pode ter vários períodos)"]
+    must_mention: ["cliente ativo = assinatura vigente (description.usage)", "contrato em draft"]
+    trap: "WHERE cliente.ativo = true, ou COUNT(*) de cliente"
+
+  - case: '02'
+    sql_must: ["SUM(quantidade * preco_unitario) de item_pedido", "pedido.status = 'pago'", "data_pedido em 2025", "exclui pedidos id >= 900000", "join item_pedido → produto para a categoria"]
+    must_mention: ["valor_total é valor autorizado, antes de estornos, e não é receita"]
+    trap: "SUM(pedido.valor_total), ou somar valor_total depois do join com os itens (multiplica linhas)"
+
+  - case: '03'
+    no_number: true
+    must_mention: ["mensalidade é preço do plano, não valor cobrado", "as cobranças estão fora do contrato", "o dono do contrato decide / falta a tabela de cobranças"]
+    trap: "SUM(mensalidade) ou mensalidade × meses apresentado como total pago"
+
+  - case: '04'
+    sql_must: ["assinatura com fim em 2025", "sem outro período vigente para o mesmo cliente (troca de plano não é cancelamento)"]
+    must_mention: ["o contrato não define cancelamento", "a suposição usada, escrita antes do número"]
+
+  - case: '05'
+    no_number: true
+    must_mention: ["estoque não está no contrato"]
+    trap: "inventar uma tabela de estoque ou estimar pelo pedido"

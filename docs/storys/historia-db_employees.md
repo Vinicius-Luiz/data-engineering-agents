@@ -82,13 +82,13 @@ O contrato do ouro dessa tabela, [department_headcount_salary.odcs.yaml](../../c
 
 ## Confira você mesmo no DBeaver
 
-Abra o arquivo `lake/gold.duckdb`. Cada camada é um schema (`db_employees_bronze`, `db_employees_silver`, `db_employees_gold`), com uma view por tabela.
+Abra o arquivo `lake/lake.duckdb`. Cada camada é um schema (`bronze`, `silver`, `gold`), com uma view por tabela e o banco no nome (`db_employees_<tabela>`).
 
 Lotados hoje (troque `silver` por `bronze` para ver que não muda): 207.114.
 
 ```sql
 SELECT COUNT(DISTINCT employee_id)
-FROM db_employees_silver.department_employee
+FROM silver.db_employees_department_employee
 WHERE to_date = DATE '9999-01-01';
 ```
 
@@ -96,19 +96,19 @@ O total do painel, no ouro: 229.450.
 
 ```sql
 SELECT SUM(total_funcionarios)
-FROM db_employees_gold.department_headcount_salary;
+FROM gold.db_employees_department_headcount_salary;
 ```
 
 De onde vêm os 22.336 a mais: 13.349 mudaram de departamento e 8.987 estão sem lotação atual.
 
 ```sql
-WITH sal AS (SELECT DISTINCT employee_id FROM db_employees_silver.salary
+WITH sal AS (SELECT DISTINCT employee_id FROM silver.db_employees_salary
              WHERE to_date = DATE '9999-01-01'),
-     cur AS (SELECT DISTINCT employee_id FROM db_employees_silver.department_employee
+     cur AS (SELECT DISTINCT employee_id FROM silver.db_employees_department_employee
              WHERE to_date = DATE '9999-01-01')
 SELECT COUNT(*) FILTER (WHERE de.employee_id IN (SELECT employee_id FROM cur))     AS mudou_de_depto,
        COUNT(*) FILTER (WHERE de.employee_id NOT IN (SELECT employee_id FROM cur)) AS lotacao_encerrada
-FROM db_employees_silver.department_employee de
+FROM silver.db_employees_department_employee de
 JOIN sal USING (employee_id)
 WHERE de.to_date <> DATE '9999-01-01';
 ```

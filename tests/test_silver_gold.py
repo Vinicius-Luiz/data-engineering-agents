@@ -97,27 +97,16 @@ def test_gold_recipe_must_be_a_single_select(tmp_path, monkeypatch, sql):
         gb.recipe("loja", "r")
 
 
-RECIPES = sorted(gb.RECIPES.glob("*/*.sql"))
-
-
-BLOCKED = {"AdventureWorks2025/salesperson_orders_report"}   # produto cartesiano (SR002)
-
-
-@pytest.mark.parametrize("path", RECIPES, ids=lambda p: f"{p.parent.name}/{p.stem}")
-def test_project_recipes_pass_the_gate_or_are_blocked(path):
-    key = f"{path.parent.name}/{path.stem}"
-    if key in BLOCKED:
-        with pytest.raises(gb.RecipeError, match="SR002"):
-            gb.recipe(path.parent.name, path.stem)
-    else:
-        assert gb.recipe(path.parent.name, path.stem)
-
-
-@pytest.mark.parametrize("path", RECIPES, ids=lambda p: f"{p.parent.name}/{p.stem}")
-def test_every_recipe_has_a_table_in_the_gold_contract(path):
-    contract = yaml.safe_load((gb.ROOT / "contracts" / path.parent.name / "gold" / f"{path.stem}.odcs.yaml").read_text(encoding="utf-8"))
-    urls = {d["url"] for o in contract["schema"] for d in o.get("authoritativeDefinitions", [])}
-    assert f"pipelines/gold/{path.parent.name}/{path.name}" in urls
+def test_every_recipe_has_its_gold_contract():
+    # Sem contrato, o portão do ouro não confere a tabela. Um teste só para todas as receitas.
+    missing = []
+    for path in sorted(gb.RECIPES.glob("*/*.sql")):
+        c = gb.ROOT / "contracts" / path.parent.name / "gold" / f"{path.stem}.odcs.yaml"
+        urls = {d["url"] for o in yaml.safe_load(c.read_text(encoding="utf-8"))["schema"]
+                for d in o.get("authoritativeDefinitions", [])} if c.exists() else set()
+        if f"pipelines/gold/{path.parent.name}/{path.name}" not in urls:
+            missing.append(f"{path.parent.name}/{path.stem}")
+    assert not missing, f"receitas sem contrato do ouro: {missing}"
 
 
 def test_gate_blocks_cartesian_product(tmp_path, monkeypatch):

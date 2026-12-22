@@ -82,38 +82,38 @@ Quem decidiu entre ouro e prata foi a regra do contrato, não um palpite.
 
 ## Confira você mesmo no DBeaver
 
-Abra `lake/gold.duckdb`. Ele tem uma view por tabela de cada camada, nos schemas `chinook_bronze`, `chinook_silver` e `chinook_gold`.
+Abra `lake/lake.duckdb`. Cada camada é um schema (`bronze`, `silver`, `gold`), com uma view por tabela e o banco no nome (`chinook_<tabela>`).
 
 **1. A receita total é a mesma na bronze e na prata** (2.328,60 em 2.240 linhas):
 
 ```sql
 SELECT 'bronze' AS camada, SUM(unit_price * quantity) AS receita, COUNT(*) AS linhas
-FROM chinook_bronze.invoice_line
+FROM bronze.chinook_invoice_line
 UNION ALL
 SELECT 'prata', SUM(unit_price * quantity), COUNT(*)
-FROM chinook_silver.invoice_line;
+FROM silver.chinook_invoice_line;
 ```
 
 **2. O Rock certo (prata) e o inflado (ouro)** (826,65 contra 2.045,34; total do ouro 5.738,28):
 
 ```sql
 SELECT SUM(il.unit_price * il.quantity) AS receita_rock
-FROM chinook_silver.invoice_line il
-JOIN chinook_silver.track t ON t.track_id = il.track_id
-JOIN chinook_silver.genre g ON g.genre_id = t.genre_id
+FROM silver.chinook_invoice_line il
+JOIN silver.chinook_track t ON t.track_id = il.track_id
+JOIN silver.chinook_genre g ON g.genre_id = t.genre_id
 WHERE g.name = 'Rock';
 
-SELECT genero, receita_total FROM chinook_gold.genre_revenue_breakdown WHERE genero = 'Rock'
+SELECT genero, receita_total FROM gold.chinook_genre_revenue_breakdown WHERE genero = 'Rock'
 UNION ALL
-SELECT 'TOTAL', SUM(receita_total) FROM chinook_gold.genre_revenue_breakdown;
+SELECT 'TOTAL', SUM(receita_total) FROM gold.chinook_genre_revenue_breakdown;
 ```
 
 **3. O join que multiplica** (as 2.240 vendas viram 5.572):
 
 ```sql
 SELECT COUNT(*) AS linhas_apos_join
-FROM chinook_silver.invoice_line il
-JOIN chinook_silver.playlist_track pt ON pt.track_id = il.track_id;
+FROM silver.chinook_invoice_line il
+JOIN silver.chinook_playlist_track pt ON pt.track_id = il.track_id;
 ```
 
 ---

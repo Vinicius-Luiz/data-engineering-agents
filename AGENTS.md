@@ -7,7 +7,7 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dad
 ## Como trabalhar aqui
 
 1. Leia [ROUTE.md](ROUTE.md) para escolher a skill e a sequência certa para o pedido.
-2. Siga a skill (`.claude/skills/<nome>/SKILL.md`) passo a passo. Leia só as que vai usar.
+2. Siga a skill (`.claude/skills/<nome>/SKILL.md`) passo a passo. Leia só as que vai usar. **Anuncie cada skill ao usuário** antes de começá-la, numa linha própria: `Usando a skill sql-review` (e de novo a cada skill da sequência).
 3. Entregue no formato de saída que a skill define.
 
 ## Regras inegociáveis
@@ -45,13 +45,13 @@ Agentes atuais: **SQL reviewer** ("esta query está certa?"), **contratos de dad
 | `tools/sql_rules.py` | Regras determinísticas SR001-SR007 (`sqlglot`) |
 | `tools/contract_compile.py` | Contrato ODCS → SQL de checagem (drift + regras), em qualquer dialeto do `sqlglot`. Sem IA: o `contract-check` roda o SQL, não o escreve |
 | `tools/db.ps1` | Consulta read-only ao PostgreSQL/SQL Server, e ao DuckDB sobre o lake (`-Engine duckdb -Layer bronze|silver|gold`) |
-| `pipelines/` | Jobs do lake, uma tabela por execução: `bronze_load.py` (origem → bronze), `silver_transform.py` (bronze → prata, pelo `docs/padrao-lake.md`), `gold_build.py` (prata → ouro, pelas receitas `gold/<banco>/*.sql`), `contract_gate.py` (portão: a camada cumpre o contrato?) e `lake_views.py` (views do `lake/gold.duckdb`) |
+| `pipelines/` | Jobs do lake, uma tabela por execução: `bronze_load.py` (origem → bronze), `silver_transform.py` (bronze → prata, pelo `docs/padrao-lake.md`), `gold_build.py` (prata → ouro, pelas receitas `gold/<banco>/*.sql`), `contract_gate.py` (portão: a camada cumpre o contrato?) e `lake_views.py` (views do `lake/lake.duckdb`: um schema por camada, uma view `<banco>_<tabela>` por tabela) |
 | `pipelines/dags/` | DAGs do Airflow, uma por banco; `db_employees.py` é o formato que o `dag-review` confere. O Airflow roda em `pipelines/airflow/` (um container, no WSL) |
 | `pipelines/gold/<banco>/*.sql` | Receitas do ouro: as queries de negócio do time **como foram escritas**, certas ou não, só com a sintaxe traduzida para o DuckDB. São a entrada do `sql-review`; a correção só entra com aprovação humana. O `gold_build.py` recusa receita com achado `error` do `sql_rules.py` |
 | `docs/padrao-lake.md` | Regras de limpeza da prata: o agente propõe, o humano aprova, o job aplica |
 | `lake/` | Data lake local (`bronze/`, `silver/`, `gold/`), fora do git: só as pastas vão para o repositório |
 | `tools/odcs-json-schema-v3.2.0.json` | JSON Schema oficial do ODCS, para validar contratos |
-| `evals/<skill>/` | Treino/avaliação: casos de teste de cada skill (não são produtos) |
+| `evals/<skill>/` | Treino/avaliação de cada skill, sem banco: `casos.md` (a prova, numa loja fictícia) e `gabarito.yaml` (as respostas). Não são produtos |
 | `setup/` | Guia do `.env` e scripts de usuário read-only |
 | `.agent-notes/` | Notas de schema geradas pelas skills (cache local, fora do git) |
 

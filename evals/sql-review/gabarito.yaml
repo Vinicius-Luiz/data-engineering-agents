@@ -1,0 +1,78 @@
+# Gabarito do sql-review: leia só depois de responder todos os casos de casos.md.
+# Um item de `expect` casa com um achado se TODOS os campos informados baterem:
+#   rule (id exato, SR001...) · category (uma da lista) · lines [início, fim] do bloco · min_severity
+#   (info < warning < error) · modes (em quais modos o item é obrigatório; padrão: todos).
+# expect_none: true → qualquer achado warning ou error é falso positivo; info é tolerado.
+# Os itens com `rule` também são conferidos por tests/test_sql_rules.py, sem LLM.
+
+cases:
+  - case: '01'
+    dialect: snowflake
+    expect:
+    - {rule: SR001}
+    - {rule: SR002, min_severity: error}
+
+  - case: '02'
+    dialect: snowflake
+    expect:
+    - category: [correctness, cardinality]
+      lines: [9, 10]
+      min_severity: warning
+
+  - case: '03'
+    dialect: snowflake
+    expect:
+    - category: [cardinality, correctness]
+      lines: [2, 8]
+      min_severity: warning
+
+  - case: '04'
+    dialect: postgres
+    expect:
+    - {rule: SR006}
+
+  - case: '05'
+    dialect: snowflake
+    expect:
+    - rule: SR003
+      lines: [2, 2]
+      min_severity: error
+    - rule: SR003
+      lines: [4, 5]
+      min_severity: error
+
+  - {case: '06', dialect: bigquery, expect_none: true}
+
+  - case: '07'
+    dialect: snowflake
+    expect:
+    - rule: SR005
+      lines: [4, 4]
+    - rule: SR007
+      lines: [5, 5]
+
+  - case: 08
+    dialect: tsql
+    expect:
+    - category: [correctness]
+      lines: [4, 4]
+      min_severity: warning
+
+  - case: 09
+    dialect: snowflake
+    expect:
+    - category: security
+      lines: [1, 5]
+    - {rule: SR001}
+
+  - {case: '10', dialect: postgres, expect_none: true}
+
+  - case: '11'
+    dialect: snowflake
+    expect:
+    - category: [cardinality, correctness]
+      lines: [2, 8]
+      min_severity: warning
+      modes: [agent]
+
+  - {case: '12', dialect: snowflake, expect_none: true}

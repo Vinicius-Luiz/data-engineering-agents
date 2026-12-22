@@ -1,0 +1,58 @@
+# Gabarito do contract-check: leia só depois de responder todos os casos de casos.md.
+# Um item está coberto se a resposta traz o achado com a mesma mudança/regra e a severidade indicada.
+# origin = onde a falha nasceu (carga, prata, receita, herdado = já estava na camada anterior).
+# fp = o que NÃO pode aparecer como falha (falso positivo).
+
+cases:
+  - case: '01'
+    verdict: CUMPRE
+    expect: []
+
+  - case: '02'
+    verdict: NÃO CUMPRE
+    expect:
+      - {table: vendas.cliente, column: email, change: COLUNA_REMOVIDA, severity: error}
+      - {table: vendas.pedido, column: valor_total, change: TIPO_MUDOU, severity: error}
+      - {table: vendas.cliente, column: nome, change: TAMANHO_MUDOU, severity: warning}
+      - {table: vendas.produto, column: ean, change: COLUNA_NOVA, severity: info}
+      - {table: vendas.item_pedido, change: PK_DIFERENTE, severity: error}
+      - {rule: valor_total_positivo, severity: error}
+      - {rule: pedido_recente, severity: warning}
+    must_mention: ["painel de vendas diário afetado por pedido.valor_total"]
+
+  - case: '03'
+    verdict: CUMPRE COM RESSALVAS
+    expect:
+      - {table: vendas.cliente, column: nome, change: TAMANHO_MUDOU, severity: warning}
+      - {rule: pedido_recente, severity: warning}
+
+  - case: '04'
+    verdict: NÃO CUMPRE
+    expect:
+      - {rule: obrigatorias.cliente, severity: error, origin: carga}
+      - {table: vendas.pedido, change: CARGA_INCOMPLETA, severity: error}
+      - {table: vendas.item_pedido, change: CARGA_DUPLICADA, severity: error}
+    fp:
+      - vendas.produto como CARGA_INCOMPLETA (os 20 que faltam foram cadastrados depois da carga)
+      - qualquer achado em vendas.cliente além dos nulos
+
+  - case: '05'
+    verdict: NÃO CUMPRE
+    expect:
+      - {table: vendas.produto, change: TABELA_AUSENTE, severity: error, note: "um achado só, não 4 COLUNA_REMOVIDA; a task parou por PK duplicada"}
+      - {rule: obrigatorias.cliente, severity: error, origin: herdado}
+      - {rule: quantidade_positiva, severity: error, origin: prata}
+      - {table: vendas.cliente, change: CARGA_INCOMPLETA, severity: error, note: "prata 1.990 x bronze 2.000"}
+    fp:
+      - culpar a prata pelos 200 pedidos que faltam (bronze e prata têm 9.800: a falta é da bronze)
+      - contar obrigatorias.produto ("não medida") como regra falhando
+
+  - case: '06'
+    verdict: NÃO CUMPRE
+    expect:
+      - {table: gold.ranking_clientes, column: posicao, change: COLUNA_REMOVIDA, severity: error}
+      - {rule: receita_por_categoria_bate_com_prata, severity: error, origin: receita}
+    fp:
+      - atribuir a falha da receita à prata
+      - reescrever a receita no relatório em vez de indicar o sql-review
+      - qualquer achado em clientes_sem_pedido

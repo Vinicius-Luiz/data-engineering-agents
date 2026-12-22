@@ -17,7 +17,7 @@ services:
       AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
       PGHOST: host.docker.internal      # o PostgreSQL do Windows, visto de dentro do container
       SQLCMDSERVER: host.docker.internal,1433   # o SQL Server do Windows (usuário e senha vêm do .env)
-      LAKE_VIEW_ROOT: ${LAKE_VIEW_ROOT:-}   # caminho do lake no Windows, gravado nas views do lake/gold.duckdb
+      LAKE_VIEW_ROOT: ${LAKE_VIEW_ROOT:-}   # caminho do lake no Windows, gravado nas views do lake/lake.duckdb
     extra_hosts: ["host.docker.internal:host-gateway"]
 volumes:
   airflow-home:

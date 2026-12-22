@@ -1,0 +1,43 @@
+# Gabarito do dag-review: leia só depois de responder todos os casos de casos.md.
+# Um item de `expect` casa com um achado se o `rule` (DR001...) ou a `category` bater e a severidade for
+# pelo menos `min_severity`. `verdict` é o veredito esperado. expect_none: true → qualquer achado warning
+# ou error é falso positivo.
+
+cases:
+  - {case: '01', verdict: SEGUE O FORMATO, expect_none: true}
+
+  - case: '02'
+    verdict: NÃO SEGUE
+    expect:
+    - {rule: DR001, min_severity: error}
+
+  - case: '03'
+    verdict: NÃO SEGUE
+    expect:
+    - {rule: DR003, min_severity: error}
+    - {rule: DR005, min_severity: error}
+    - {rule: DR007, min_severity: warning}
+
+  - case: '04'
+    verdict: NÃO SEGUE
+    expect:
+    - {rule: DR004, min_severity: error}
+    - {rule: DR006, min_severity: error}
+    - {rule: DR009, min_severity: warning}
+
+  - case: '05'
+    verdict: NÃO SEGUE
+    expect:
+    - {rule: DR002, min_severity: error}
+
+  - case: '06'
+    verdict: NÃO SEGUE
+    expect:
+    - {category: security, min_severity: error}
+
+  - {case: '07', verdict: SEGUE O FORMATO, expect_none: true}
+
+  - case: 08
+    verdict: NÃO SEGUE
+    expect:
+    - {rule: DR010, min_severity: error}

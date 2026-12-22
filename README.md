@@ -88,7 +88,7 @@ O lake simula uma plataforma de dados, para os agentes trabalharem sobre algo pa
 | **prata** | [`silver_transform.py`](pipelines/silver_transform.py) | Limpa a bronze pelo [padrão do lake](docs/padrao-lake.md), as mesmas regras em toda tabela |
 | **ouro** | [`gold_build.py`](pipelines/gold_build.py) | Roda cada query de `pipelines/gold/<banco>/` sobre a prata. Se a query tiver um erro grave, como um produto cartesiano, a task falha |
 
-Com o Airflow, a DAG [`lake_db_employees`](pipelines/dags/db_employees.py) roda as três camadas, uma task por tabela, e confere cada camada contra o contrato antes da próxima ([`contract_gate.py`](pipelines/contract_gate.py)). Regra `error` que falha para a DAG; problema conhecido (citado no `limitations` do contrato) só avisa. No fim, ela refaz as views do `lake/gold.duckdb`. Para subir, no WSL:
+Com o Airflow, a DAG [`lake_db_employees`](pipelines/dags/db_employees.py) roda as três camadas, uma task por tabela, e confere cada camada contra o contrato antes da próxima ([`contract_gate.py`](pipelines/contract_gate.py)). Regra `error` que falha para a DAG; problema conhecido (citado no `limitations` do contrato) só avisa. Cada camada que passa no portão ganha na hora as suas views no `lake/lake.duckdb` (schemas `bronze`, `silver` e `gold`; views `<banco>_<tabela>`), e carga reprovada não aparece nelas. Para subir, no WSL:
 
 ```bash
 cd pipelines/airflow && LAKE_VIEW_ROOT=$(wslpath -m ../../lake) docker compose up -d --build
@@ -101,9 +101,10 @@ $c = "contracts/db_employees/contract.odcs.yaml"
 foreach ($t in .\.venv\Scripts\python pipelines/bronze_load.py --contract $c --list) { .\.venv\Scripts\python pipelines/bronze_load.py --contract $c --table $t }
 foreach ($t in .\.venv\Scripts\python pipelines/silver_transform.py --contract $c --list) { .\.venv\Scripts\python pipelines/silver_transform.py --contract $c --table $t }
 foreach ($t in .\.venv\Scripts\python pipelines/gold_build.py --database db_employees --list) { .\.venv\Scripts\python pipelines/gold_build.py --database db_employees --table $t }
+.\.venv\Scripts\python pipelines/lake_views.py --database db_employees   # views das três camadas no lake/lake.duckdb
 ```
 
-Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a prata?". O agente de contratos confere cada camada e diz onde cada falha nasceu: na origem, na carga, na limpeza ou na query. Hoje os seis ouros **não cumprem** o contrato, de propósito: as queries do time têm defeitos, e o contrato do ouro os denuncia. Peça "revise as queries do ouro do chinook" e o SQL Reviewer diz qual é o defeito e como corrigir.
+Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a prata?". O agente de contratos confere cada camada e diz onde cada falha nasceu: na origem, na carga, na limpeza ou na query. Hoje os cinco ouros **não cumprem** o contrato, de propósito: as queries do time têm defeitos, e o contrato do ouro os denuncia. Peça "revise as queries do ouro do chinook" e o SQL Reviewer diz qual é o defeito e como corrigir.
 
 ## Segurança
 
@@ -129,7 +130,7 @@ Depois, pergunte "a prata do chinook cumpre o contrato?" ou "o ouro bate com a p
 .\.venv\Scripts\check-jsonschema --schemafile tools/odcs-json-schema-v3.2.0.json contracts/*/*.odcs.yaml contracts/*/gold/*.odcs.yaml
 ```
 
-Mudou uma skill? Peça à IA "use a skill eval-skills em <skill>" antes e depois da mudança, e compare com o `RESULTS.md` da pasta de evals.
+Mudou uma skill? Peça à IA "use a skill eval-skills em <skill>" antes e depois da mudança, na mesma conversa, e compare. Os evals (`evals/<skill>/casos.md` + `gabarito.yaml`) não usam banco: os casos são de uma loja fictícia.
 
 ## Em aberto
 

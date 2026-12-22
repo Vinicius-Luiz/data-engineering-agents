@@ -1,16 +1,21 @@
-"""(Re)cria as views de um banco no lake/gold.duckdb, o arquivo que o DBeaver e o DuckDB UI abrem.
+"""(Re)cria as views de um banco no lake/lake.duckdb, o arquivo que o DBeaver e o DuckDB UI abrem.
 
-Um schema por camada (<banco>_bronze, <banco>_silver, <banco>_gold) e uma view por tabela, sempre na carga
-mais recente (load_date máximo): carga nova aparece sozinha; rodar de novo só importa quando entra tabela nova.
-Os schemas dos outros bancos não são tocados. O arquivo é refeito numa cópia e trocado no fim: se o DBeaver
-estiver com ele aberto, a troca falha sem estragar nada (feche a conexão e rode de novo).
+Um schema por camada (bronze, silver, gold) e, dentro dele, uma view por tabela com o banco no nome
+(bronze.chinook_track, gold.db_employees_department_headcount_salary). Cada view aponta para a carga mais recente
+NO MOMENTO em que é criada: carga nova só aparece quando o job roda de novo. Na DAG, cada camada chama este job com
+--layer logo depois do seu portão, então a view só muda quando a camada passou; carga reprovada fica invisível.
+
+Só as views do banco pedido são refeitas (cada view guarda o banco no comentário); os outros bancos não são tocados.
+O arquivo é refeito numa cópia e trocado no fim: se o DBeaver estiver com ele aberto, a troca falha sem estragar
+nada (feche a conexão e rode de novo).
 
 Com --view-root, os caminhos gravados nas views são os desse diretório em vez dos do --lake. O Airflow roda no
 Linux, mas quem abre as views é o DBeaver no Windows: lá o lake é C:/... (no Linux, um caminho relativo; um link
 temporário o faz apontar para o lake de verdade enquanto as views são criadas).
 
 Uso:
-  python pipelines/lake_views.py --database db_employees
+  python pipelines/lake_views.py --database db_employees                  # as três camadas
+  python pipelines/lake_views.py --database db_employees --layer silver
   python pipelines/lake_views.py --database db_employees --view-root "C:/Users/.../data-engineering-agents/lake"
 """
 
@@ -31,13 +36,14 @@ from bronze_load import ROOT, setup_logging
 log = logging.getLogger("lake_views")
 
 LAYERS = ("bronze", "silver", "gold")
+FILE = "lake.duckdb"
 
 
-def build(database: str, lake: Path, view_root: str | None = None) -> dict[str, int]:
+def build(database: str, lake: Path, layers: tuple[str, ...] = LAYERS, view_root: str | None = None) -> dict[str, int]:
     lake = lake.resolve()
     root = view_root or lake.as_posix()
-    target = lake / "gold.duckdb"
-    staging = target.with_name("gold.duckdb.tmp")
+    target = lake / FILE
+    staging = target.with_name(FILE + ".tmp")
     if staging.exists():
         staging.unlink()
     if target.exists():
@@ -51,21 +57,24 @@ def build(database: str, lake: Path, view_root: str | None = None) -> dict[str, 
     counts = {}
     try:
         con = duckdb.connect(str(staging))
-        for layer in LAYERS:
-            schema = f"{database}_{layer}"
-            con.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        for layer in layers:
+            con.execute(f'CREATE SCHEMA IF NOT EXISTS "{layer}"')
+            for (name,) in con.execute("SELECT view_name FROM duckdb_views() WHERE schema_name = ? AND comment = ?",
+                                       [layer, database]).fetchall():
+                con.execute(f'DROP VIEW "{layer}"."{name}"')
             folder = lake / layer / database
             tables = sorted(p.name for p in folder.iterdir() if p.is_dir() and any(p.glob("load_date=*"))) if folder.is_dir() else []
-            if not tables:
-                continue
-            con.execute(f'CREATE SCHEMA "{schema}"')
-            for table in tables:
-                files = f"{root}/{layer}/{database}/{table}/load_date=*/data.parquet".replace("'", "''")
-                scan = f"read_parquet('{files}', hive_partitioning = true)"
-                con.execute(f'CREATE VIEW "{schema}"."{table.rpartition(".")[2]}" AS SELECT * EXCLUDE (load_date) '
-                            f"FROM {scan} WHERE load_date = (SELECT MAX(load_date) FROM {scan})")
-            counts[schema] = len(tables)
-            log.info("%s: %d views (%s)", schema, len(tables), ", ".join(tables))
+            names = [f"{database}_{t.rpartition('.')[2]}" for t in tables]
+            if len(set(n.lower() for n in names)) < len(names):
+                raise ValueError(f"{layer}/{database}: duas tabelas com o mesmo nome em schemas diferentes da origem")
+            for table, name in zip(tables, names):
+                latest = max(p.name for p in (folder / table).glob("load_date=*"))   # fixa a carga de agora
+                file = f"{root}/{layer}/{database}/{table}/{latest}/data.parquet".replace("'", "''")
+                con.execute(f'CREATE VIEW "{layer}"."{name}" AS SELECT * FROM read_parquet(\'{file}\')')
+                con.execute(f"""COMMENT ON VIEW "{layer}"."{name}" IS '{database.replace("'", "''")}'""")
+            if tables:
+                counts[layer] = len(tables)
+                log.info("%s: %d views de %s (%s)", layer, len(tables), database, ", ".join(names))
         con.execute("CHECKPOINT")
         con.close()
         try:
@@ -81,16 +90,19 @@ def build(database: str, lake: Path, view_root: str | None = None) -> dict[str, 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="(Re)cria as views de um banco no lake/gold.duckdb.")
+    parser = argparse.ArgumentParser(description=f"(Re)cria as views de um banco no lake/{FILE}.")
     parser.add_argument("--database", required=True, help="pasta do banco no lake (ex.: db_employees)")
+    parser.add_argument("--layer", choices=LAYERS, help="só esta camada (padrão: as três)")
     parser.add_argument("--lake", type=Path, default=ROOT / "lake")
     parser.add_argument("--view-root", default=os.environ.get("LAKE_VIEW_ROOT") or None,
                         help="caminho do lake gravado nas views (padrão: o --lake; env LAKE_VIEW_ROOT)")
     args = parser.parse_args(argv)
     setup_logging()
-    log.info("refazendo as views de %s em %s (caminhos: %s)", args.database, (args.lake / "gold.duckdb").as_posix(), args.view_root or "os do --lake")
-    if not build(args.database, args.lake, args.view_root):
-        log.warning("nenhuma camada de %s encontrada no lake", args.database)
+    layers = (args.layer,) if args.layer else LAYERS
+    log.info("refazendo as views de %s (%s) em %s (caminhos: %s)", args.database, ", ".join(layers),
+             (args.lake / FILE).as_posix(), args.view_root or "os do --lake")
+    if not build(args.database, args.lake, layers, args.view_root):
+        log.warning("nenhuma tabela de %s em %s", args.database, ", ".join(layers))
     return 0
 
 

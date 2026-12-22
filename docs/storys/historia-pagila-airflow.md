@@ -101,15 +101,15 @@ E os seis pagamentos nem são todos dela: só um está no nome da cliente do alu
 
 ## Confira você mesmo no DBeaver
 
-Abra `lake/gold.duckdb` (schemas `pagila_bronze`, `pagila_silver` e `pagila_gold`).
+Abra `lake/lake.duckdb` (schemas `bronze`, `silver` e `gold`; as views do pagila começam com `pagila_`).
 
 **1. Os filmes de cada ator: ouro contra prata** (12 linhas com diferença):
 
 ```sql
 SELECT g.ator, g.total_filmes AS ouro, COUNT(fa.film_id) AS prata
-FROM pagila_gold.actor_filmography_stats g
-JOIN pagila_silver.actor a ON a.first_name || ' ' || a.last_name = g.ator
-JOIN pagila_silver.film_actor fa ON fa.actor_id = a.actor_id
+FROM gold.pagila_actor_filmography_stats g
+JOIN silver.pagila_actor a ON a.first_name || ' ' || a.last_name = g.ator
+JOIN silver.pagila_film_actor fa ON fa.actor_id = a.actor_id
 GROUP BY g.ator, g.total_filmes
 HAVING g.total_filmes <> COUNT(fa.film_id)
 ORDER BY g.ator;
@@ -119,10 +119,10 @@ ORDER BY g.ator;
 
 ```sql
 SELECT a.first_name || ' ' || a.last_name AS ator, COUNT(r.rental_id) AS alugueis
-FROM pagila_silver.actor a
-JOIN pagila_silver.film_actor fa ON fa.actor_id = a.actor_id
-JOIN pagila_silver.inventory i ON i.film_id = fa.film_id
-JOIN pagila_silver.rental r ON r.inventory_id = i.inventory_id
+FROM silver.pagila_actor a
+JOIN silver.pagila_film_actor fa ON fa.actor_id = a.actor_id
+JOIN silver.pagila_inventory i ON i.film_id = fa.film_id
+JOIN silver.pagila_rental r ON r.inventory_id = i.inventory_id
 WHERE r.return_date IS NOT NULL
 GROUP BY 1
 HAVING COUNT(r.rental_id) = 550;
@@ -132,8 +132,8 @@ HAVING COUNT(r.rental_id) = 550;
 
 ```sql
 SELECT p.payment_id, p.customer_id AS cliente_do_pagamento, r.customer_id AS cliente_do_aluguel, p.amount
-FROM pagila_silver.payment p
-JOIN pagila_silver.rental r ON r.rental_id = p.rental_id
+FROM silver.pagila_payment p
+JOIN silver.pagila_rental r ON r.rental_id = p.rental_id
 WHERE p.rental_id = 4591
 ORDER BY p.payment_id;
 ```

@@ -1,4 +1,8 @@
-"""DAG do lake do StackOverflow2010: bronze → portão → prata → portão → ouro → portão → views.
+"""DAG do lake do StackOverflow2010: cada camada grava, passa no portão e só então ganha as views no lake/lake.duckdb.
+
+bronze → portao_bronze → views_bronze
+                       → prata → portao_prata → views_prata
+                                              → ouro → portao_ouro → views_ouro
 
 Cada camada é uma task mapeada (.expand), uma instância por tabela do contrato (bronze e prata) ou por
 receita (ouro); a lista sai do contrato e de pipelines/gold/, então tabela nova vira task nova sem mexer aqui.
@@ -93,20 +97,17 @@ def lake_StackOverflow2010():
         run(contract_gate.main, ["--contract", contrato, "--layer", camada, "--database", DATABASE])
 
     @task
-    def views() -> None:
+    def views(camada: str) -> None:
         import lake_views
-        run(lake_views.main, ["--database", DATABASE])   # caminho do Windows nas views: env LAKE_VIEW_ROOT
+        run(lake_views.main, ["--database", DATABASE, "--layer", camada])   # caminho do Windows nas views: env LAKE_VIEW_ROOT
 
     lista = tabelas()
-    (
-        bronze.expand(tabela=lista)
-        >> portao.override(task_id="portao_bronze")(str(CONTRACT), "bronze")
-        >> prata.expand(tabela=lista)
-        >> portao.override(task_id="portao_prata")(str(CONTRACT), "silver")
-        >> ouro.expand(tabela=receitas())
-        >> portao.override(task_id="portao_ouro")(str(CONTRACT_GOLD), "gold")
-        >> views()
-    )
+    b, p, o = bronze.expand(tabela=lista), prata.expand(tabela=lista), ouro.expand(tabela=receitas())
+    # Cada camada: grava → portão → views da camada. A próxima camada sai do portão, não das views
+    # (DBeaver segurando o lake.duckdb não para os dados).
+    b >> portao.override(task_id="portao_bronze")(str(CONTRACT), "bronze") >> [views.override(task_id="views_bronze")("bronze"), p]
+    p >> portao.override(task_id="portao_prata")(str(CONTRACT), "silver") >> [views.override(task_id="views_prata")("silver"), o]
+    o >> portao.override(task_id="portao_ouro")(str(CONTRACT_GOLD), "gold") >> views.override(task_id="views_ouro")("gold")
 
 
 lake_StackOverflow2010()

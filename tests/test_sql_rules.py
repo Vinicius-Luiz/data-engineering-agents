@@ -3,6 +3,7 @@
 O julgamento do LLM é avaliado pela skill eval-skills; aqui só o que é objetivo.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -14,6 +15,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 from sql_rules import check, main, parse_sql  # noqa: E402
 
 EVALS = ROOT / "evals" / "sql-review"
+# casos.md: "## Caso NN · <dialeto>" seguido de um bloco ```sql
+CASOS = dict(re.findall(r"^## Caso (\d+) .*?```sql\n(.*?)```", (EVALS / "casos.md").read_text(encoding="utf-8"), re.S | re.M))
 
 
 def rules_for(sql: str, dialect: str | None = None) -> list[tuple[str, int, str]]:
@@ -90,12 +93,11 @@ def test_dialect_specific_syntax_parses(dialect, sql):
     assert errors == [] and len(statements) == 1
 
 
-@pytest.mark.parametrize("case", yaml.safe_load((EVALS / "expected.yaml").read_text(encoding="utf-8"))["cases"],
-                         ids=lambda c: c["file"])
+@pytest.mark.parametrize("case", yaml.safe_load((EVALS / "gabarito.yaml").read_text(encoding="utf-8"))["cases"],
+                         ids=lambda c: c["case"])
 def test_eval_cases_rule_items(case):
     """Os itens de gabarito com `rule` precisam ser achados pelas regras, sem LLM."""
-    sql = (EVALS / "fixtures" / case["file"]).read_text(encoding="utf-8")
-    findings, _ = check(sql, case["file"], case.get("dialect"))
+    findings, _ = check(CASOS[case["case"]], f"caso_{case['case']}.sql", case.get("dialect"))
     for item in (e for e in case.get("expect", []) if "rule" in e):
         lo, hi = item.get("lines", [1, 10_000])
         assert any(f.rule == item["rule"] and lo <= f.line <= hi for f in findings), item
@@ -103,7 +105,10 @@ def test_eval_cases_rule_items(case):
         assert [f for f in findings if f.severity != "info"] == []
 
 
-def test_cli_exit_codes(capsys):
-    assert main([str(EVALS / "fixtures" / "05_dml_without_where.sql")]) == 1
-    assert main([str(EVALS / "fixtures" / "10_postgres_clean.sql"), "-d", "postgres"]) == 0
+def test_cli_exit_codes(tmp_path):
+    dml, clean = tmp_path / "dml.sql", tmp_path / "clean.sql"
+    dml.write_text(CASOS["05"], encoding="utf-8")
+    clean.write_text(CASOS["10"], encoding="utf-8")
+    assert main([str(dml)]) == 1
+    assert main([str(clean), "-d", "postgres"]) == 0
     assert main(["nao-existe.sql"]) == 2

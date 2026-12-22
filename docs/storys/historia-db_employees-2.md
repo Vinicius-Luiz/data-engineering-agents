@@ -104,23 +104,23 @@ O dono do contrato reescreveu a regra: agora ela desempata pela data de fim e pa
 
 ## Confira você mesmo no DBeaver
 
-O `lake/gold.duckdb` tem uma view por tabela de cada camada, nos schemas `db_employees_bronze`, `db_employees_silver` e `db_employees_gold`.
+O `lake/lake.duckdb` tem um schema por camada (`bronze`, `silver`, `gold`), com uma view por tabela e o banco no nome (`db_employees_<tabela>`).
 
 Na prata (troque por `bronze` e nada muda): 300.027, 240.124 e 207.114.
 
 ```sql
 SELECT
- (SELECT COUNT(*) FROM db_employees_silver.employee) AS cadastro,
- (SELECT COUNT(DISTINCT employee_id) FROM db_employees_silver.salary WHERE to_date = '9999-01-01') AS ativos,
- (SELECT COUNT(DISTINCT employee_id) FROM db_employees_silver.department_employee WHERE to_date = '9999-01-01') AS lotados_hoje;
+ (SELECT COUNT(*) FROM silver.db_employees_employee) AS cadastro,
+ (SELECT COUNT(DISTINCT employee_id) FROM silver.db_employees_salary WHERE to_date = '9999-01-01') AS ativos,
+ (SELECT COUNT(DISTINCT employee_id) FROM silver.db_employees_department_employee WHERE to_date = '9999-01-01') AS lotados_hoje;
 ```
 
 No ouro, dashboard e benchmark: 229.450 e 207.114.
 
 ```sql
-SELECT 'dashboard' AS tabela, SUM(total_funcionarios) AS soma FROM db_employees_gold.department_headcount_salary
+SELECT 'dashboard' AS tabela, SUM(total_funcionarios) AS soma FROM gold.db_employees_department_headcount_salary
 UNION ALL
-SELECT 'benchmark', SUM(total_funcionarios) FROM db_employees_gold.department_salary_benchmark;
+SELECT 'benchmark', SUM(total_funcionarios) FROM gold.db_employees_department_salary_benchmark;
 ```
 
 ## O que ficou para o humano

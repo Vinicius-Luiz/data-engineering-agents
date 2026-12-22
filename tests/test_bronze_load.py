@@ -10,15 +10,13 @@ ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "pipelines"))
 import bronze_load as bl  # noqa: E402
 
-CONTRACTS = sorted(ROOT.glob("contracts/*/contract.odcs.yaml"))
-
-
-@pytest.mark.parametrize("path", CONTRACTS, ids=lambda p: p.parent.parent.name)
-def test_every_project_contract_lists_its_tables(path):
-    c = yaml.safe_load(path.read_text(encoding="utf-8"))
-    objects = bl.tables(c)
-    assert list(objects) == [o["name"] for o in c["schema"]]
-    assert all(schema and cols for schema, _, cols in objects.values())
+def test_every_project_contract_lists_its_tables():
+    # Um teste só para todos os bancos: banco novo não vira teste novo.
+    for path in sorted(ROOT.glob("contracts/*/contract.odcs.yaml")):
+        c = yaml.safe_load(path.read_text(encoding="utf-8"))
+        objects = bl.tables(c)
+        assert list(objects) == [o["name"] for o in c["schema"]], path
+        assert all(schema and cols for schema, _, cols in objects.values()), path
 
 
 def test_schema_comes_from_physical_name_or_server():

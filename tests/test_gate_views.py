@@ -1,4 +1,4 @@
-"""Testes do portão de qualidade e das views do lake/gold.duckdb, sobre um lake temporário, sem banco."""
+"""Testes do portão de qualidade e das views do lake/lake.duckdb, sobre um lake temporário, sem banco."""
 
 import logging
 import sys
@@ -93,14 +93,34 @@ def test_indice_dos_contratos_em_dia():
     assert contract_index.main(["--check"]) == 0, "rode python tools/contract_index.py"
 
 
-def test_views_na_carga_mais_recente_sem_tocar_outros_bancos(lake):
-    con = duckdb.connect(str(lake / "gold.duckdb"))
-    con.execute("CREATE SCHEMA outro_bronze; CREATE VIEW outro_bronze.t AS SELECT 1 AS x")
-    con.close()
+def ids(lake, sql):
+    con = duckdb.connect(str(lake / "lake.duckdb"), read_only=True)
+    try:
+        return [r[0] for r in con.execute(sql).fetchall()]
+    finally:
+        con.close()
+
+
+def test_views_schema_por_camada_sem_tocar_outros_bancos(lake):
+    other = lake / "bronze" / "outra" / "public.cliente" / "load_date=2026-12-18"
+    other.mkdir(parents=True)
+    pl.DataFrame({"id": [7], "nome": ["o"]}).write_parquet(other / "data.parquet")
+    assert lv.build("outra", lake) == {"bronze": 1}
     new = lake / "bronze" / "loja" / "public.cliente" / "load_date=2026-12-19"
     new.mkdir()
     pl.DataFrame({"id": [9], "nome": ["z"]}).write_parquet(new / "data.parquet")
-    assert lv.build("loja", lake) == {"loja_bronze": 1}
-    con = duckdb.connect(str(lake / "gold.duckdb"), read_only=True)
-    assert con.execute("SELECT id FROM loja_bronze.cliente").fetchall() == [(9,)]
-    assert con.execute("SELECT x FROM outro_bronze.t").fetchall() == [(1,)]
+    assert lv.build("loja", lake) == {"bronze": 1}
+    assert ids(lake, "SELECT id FROM bronze.loja_cliente") == [9]               # carga mais recente
+    assert ids(lake, "SELECT id FROM bronze.outra_cliente") == [7]              # outro banco intacto
+    assert ids(lake, "SELECT schema_name FROM duckdb_schemas() WHERE schema_name IN ('bronze', 'silver', 'gold') "
+                     "ORDER BY 1") == ["bronze", "gold", "silver"]
+
+
+def test_view_so_muda_quando_o_job_roda_de_novo(lake):
+    lv.build("loja", lake, ("bronze",))
+    nova = lake / "bronze" / "loja" / "public.cliente" / "load_date=2026-12-19"
+    nova.mkdir()
+    pl.DataFrame({"id": [9], "nome": ["z"]}).write_parquet(nova / "data.parquet")
+    assert ids(lake, "SELECT id FROM bronze.loja_cliente ORDER BY 1") == [1, 2, 3]   # carga nova ainda sem portão
+    lv.build("loja", lake, ("bronze",))
+    assert ids(lake, "SELECT id FROM bronze.loja_cliente") == [9]

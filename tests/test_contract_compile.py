@@ -11,7 +11,6 @@ ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from contract_compile import ContractError, compile_contract, main, source_dialect  # noqa: E402
 
-CONTRACTS = sorted([*ROOT.glob("contracts/*/contract.odcs.yaml"), *ROOT.glob("evals/*/fixtures/*.odcs.yaml")])
 DIALECTS = ["postgres", "tsql", "duckdb", "databricks", "snowflake", "bigquery"]
 
 
@@ -22,10 +21,11 @@ def contract(quality: list, prop_quality: list | None = None) -> dict:
                                         "quality": prop_quality or []}]}]}
 
 
-@pytest.mark.parametrize("path", CONTRACTS, ids=lambda p: p.parent.name)
 @pytest.mark.parametrize("dialect", DIALECTS)
-def test_real_contracts_compile_deterministically_and_parse_back(path, dialect):
-    c = yaml.safe_load(path.read_text(encoding="utf-8"))
+def test_compiles_deterministically_and_parses_back(dialect):
+    # Os contratos reais do projeto são compilados pelo CI (passo 3), não aqui: o teste não cresce com os bancos.
+    c = contract([{"metric": "rowCount", "mustBeGreaterThan": 0}, {"type": "sql", "query": "SELECT COUNT(*) FROM s.t", "mustBe": 0}],
+                 [{"metric": "nullValues", "mustBe": 0}])
     sql = compile_contract(c, dialect)
     assert sql == compile_contract(c, dialect)
     assert len(sqlglot.parse(sql, read=dialect)) == 2
@@ -71,7 +71,9 @@ def test_text_rules_are_documentation_not_checks():
 
 
 def test_cli(tmp_path, capsys):
-    assert main([str(CONTRACTS[0])]) == 0 and "schema drift" in capsys.readouterr().out
+    good = tmp_path / "ok.yaml"
+    good.write_text(yaml.safe_dump(contract([{"metric": "rowCount", "mustBeGreaterThan": 0}])), encoding="utf-8")
+    assert main([str(good)]) == 0 and "schema drift" in capsys.readouterr().out
     bad = tmp_path / "c.yaml"
     bad.write_text(yaml.safe_dump(contract([{"metric": "rowCount"}])), encoding="utf-8")
     assert main([str(bad)]) == 2

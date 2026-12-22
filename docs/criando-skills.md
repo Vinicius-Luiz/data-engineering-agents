@@ -55,16 +55,16 @@ Uma linha "pedido → sequência". Se a skill entra no fluxo de auditoria, diga 
 ## 4. Crie os evals
 
 ```
-evals/<nome>/fixtures/      entradas com problemas conhecidos + pelo menos 2 limpas + 1 de prompt injection
-evals/<nome>/expected.yaml  o que deve ser encontrado (mesmo formato de evals/sql-review/expected.yaml)
+evals/<nome>/casos.md       a prova: uma seção "## Caso NN" por caso (problemas conhecidos, pelo menos 2 limpos e 1 de prompt injection)
+evals/<nome>/gabarito.yaml  as respostas, com um cabeçalho que diz como pontuar
 ```
 
-Peça à IA: "use a skill eval-skills em <nome>". Guarde o resultado em `evals/<nome>/RESULTS.md`.
+Peça à IA: "use a skill eval-skills em <nome>". O resultado fica na conversa; não salve em arquivo.
 
-**Limites para os evals não incharem:**
-- **Até 10 casos por skill.** Cada caso novo precisa cobrir um erro diferente, de preferência um erro real que a skill já cometeu.
-- **Fixtures mínimas:** só as linhas necessárias para reproduzir o problema.
-- **`RESULTS.md` com só as 3 últimas execuções.** O histórico completo fica no git.
+**Sem banco e sem vazamento** (detalhes na skill `eval-skills`):
+- **Domínio fictício `loja`**, nunca um banco do projeto. Se a skill consultaria algo, o caso traz o resultado como texto.
+- **Exemplo de skill não sai de caso de eval**, e vice-versa.
+- **Até 10 casos por skill**, cada um cobrindo um erro diferente, de preferência um erro real que a skill já cometeu, com só as linhas necessárias.
 
 ## 5. Se criou código em `tools/`
 
