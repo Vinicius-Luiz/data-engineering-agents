@@ -91,7 +91,7 @@ O lake simula uma plataforma de dados, para os agentes trabalharem sobre algo pa
 Com o Airflow, a DAG [`lake_db_employees`](pipelines/dags/db_employees.py) roda as três camadas, uma task por tabela, e confere cada camada contra o contrato antes da próxima ([`contract_gate.py`](pipelines/contract_gate.py)). Regra `error` que falha para a DAG; problema conhecido (citado no `limitations` do contrato) só avisa. Cada camada que passa no portão ganha na hora as suas views no `lake/lake.duckdb` (schemas `bronze`, `silver` e `gold`; views `<banco>_<tabela>`), e carga reprovada não aparece nelas. Para subir, no WSL:
 
 ```bash
-cd pipelines/airflow && LAKE_VIEW_ROOT=$(wslpath -m ../../lake) docker compose up -d --build
+cd pipelines/airflow && docker compose up -d --build
 ```
 
 A UI fica em http://localhost:8080. Sem o Airflow, para carregar um banco inteiro:

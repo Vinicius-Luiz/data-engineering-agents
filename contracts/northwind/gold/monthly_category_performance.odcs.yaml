@@ -1,0 +1,109 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: northwind-ouro-monthly_category_performance
+version: 0.1.0
+name: northwind - ouro - monthly_category_performance
+status: draft
+description:
+  purpose: Receita, participação, ranking, variação e acumulado por categoria e mês.
+  usage: Consumo analítico pelo DuckDB. Gerada por pipelines/gold_build.py a partir da prata.
+  limitations: 'Inclui produtos descontinuados, por isso não bate com revenue_by_product_category, que os exclui.
+    O último mês (1998-05) está incompleto (até 1998-05-06): a variação dele não é comparável.'
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  format: parquet
+  path: lake/gold/northwind/gold.monthly_category_performance/load_date=*/data.parquet
+schema:
+- name: monthly_category_performance
+  physicalName: gold.monthly_category_performance
+  physicalType: table
+  description: Receita, participação, ranking, variação e acumulado por categoria e mês.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/northwind/monthly_category_performance.sql
+  quality:
+  - id: monthly_category_performance_tem_linhas
+    name: Tabela não vazia
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: monthly_category_performance_grao_unico
+    name: Uma linha por mes, categoria
+    metric: duplicateValues
+    arguments:
+      properties:
+      - mes
+      - categoria
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: categoria_mensal_confere_prata
+    name: Receita, unidades e acumulado por mês e categoria conferem com a prata
+    description: 'Observado em 2026-12-23: 0 divergências.'
+    type: sql
+    query: 'WITH s AS (SELECT CAST(date_trunc(''month'', o.order_date) AS DATE) AS mes, c.category_name AS categoria,
+      SUM(od.quantity) AS unidades, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS receita FROM public.orders
+      o JOIN public.order_details od ON od.order_id = o.order_id JOIN public.products p ON p.product_id = od.product_id
+      JOIN public.categories c ON c.category_id = p.category_id GROUP BY 1, 2),
+
+      g AS (SELECT *, SUM(receita_liquida) OVER (PARTITION BY categoria ORDER BY mes) AS soma FROM gold.monthly_category_performance)
+
+      SELECT COUNT(*) FROM s FULL JOIN g ON g.mes = s.mes AND g.categoria = s.categoria WHERE g.mes IS NULL OR (s.mes
+      IS NULL AND g.receita_liquida <> 0) OR ABS(g.receita_liquida - COALESCE(s.receita, 0)) >= 1 OR g.unidades
+      <> COALESCE(s.unidades, 0) OR ABS(g.receita_acumulada - g.soma) >= 1'
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: mes
+    logicalType: date
+    physicalType: date
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Primeiro dia do mês do pedido.
+  - name: categoria
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 2
+    description: Categoria do produto.
+  - name: total_pedidos
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Pedidos com item da categoria; um pedido pode contar em várias.
+  - name: unidades
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Unidades vendidas.
+  - name: receita_liquida
+    logicalType: number
+    physicalType: decimal(12,2)
+    required: true
+    description: Itens com desconto, sem frete.
+  - name: pct_do_mes
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Participação da categoria na receita do mês (%).
+  - name: posicao_no_mes
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Ranking por receita no mês (1 = maior).
+  - name: variacao_pct_mes_anterior
+    logicalType: number
+    physicalType: double
+    required: false
+    description: Variação da receita sobre o mês anterior (%); nula no primeiro mês.
+  - name: receita_acumulada
+    logicalType: number
+    physicalType: decimal(14,2)
+    required: true
+    description: Receita da categoria do início até o mês.

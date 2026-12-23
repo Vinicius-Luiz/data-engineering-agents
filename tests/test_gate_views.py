@@ -124,3 +124,14 @@ def test_view_so_muda_quando_o_job_roda_de_novo(lake):
     assert ids(lake, "SELECT id FROM bronze.loja_cliente ORDER BY 1") == [1, 2, 3]   # carga nova ainda sem portão
     lv.build("loja", lake, ("bronze",))
     assert ids(lake, "SELECT id FROM bronze.loja_cliente") == [9]
+
+
+def test_view_de_uma_tabela_so_e_caminho_do_wsl_vira_windows(lake):
+    lv.build("loja", lake, ("bronze",))
+    nova = lake / "bronze" / "loja" / "public.pedido" / "load_date=2026-12-19"
+    nova.mkdir(parents=True)
+    pl.DataFrame({"id": [5]}).write_parquet(nova / "data.parquet")
+    assert lv.build("loja", lake, ("bronze",), table="pedido") == {"bronze": 1}     # nome curto também serve
+    assert ids(lake, "SELECT view_name FROM duckdb_views() WHERE comment = 'loja' ORDER BY 1") == ["loja_cliente", "loja_pedido"]
+    assert lv.windows_root("/mnt/c/Users/x/pipelines/airflow/../../lake") == "C:/Users/x/lake"
+    assert lv.windows_root("C:/Users/x/lake") == "C:/Users/x/lake"

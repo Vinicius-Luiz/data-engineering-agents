@@ -1,0 +1,90 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: northwind-ouro-products_needing_restock
+version: 0.1.0
+name: northwind - ouro - products_needing_restock
+status: draft
+description:
+  purpose: Produtos ativos cujo estoque somado ao que está em pedido fica abaixo do ponto de reposição.
+  usage: Consumo analítico pelo DuckDB. Gerada por pipelines/gold_build.py a partir da prata.
+  limitations: Descontinuados ficam fora. A tabela pode ficar vazia se nada precisar de reposição.
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  format: parquet
+  path: lake/gold/northwind/gold.products_needing_restock/load_date=*/data.parquet
+schema:
+- name: products_needing_restock
+  physicalName: gold.products_needing_restock
+  physicalType: table
+  description: Produtos ativos cujo estoque somado ao que está em pedido fica abaixo do ponto de reposição.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/northwind/products_needing_restock.sql
+  quality:
+  - id: products_needing_restock_tem_linhas
+    name: Tabela não vazia
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: products_needing_restock_grao_unico
+    name: Uma linha por product_id
+    metric: duplicateValues
+    arguments:
+      properties:
+      - product_id
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: reposicao_confere_prata
+    name: Lista de produtos a repor confere com a prata
+    description: 'Medido em 2026-12-23: 0 divergências.'
+    type: sql
+    query: 'WITH s AS (SELECT product_id AS id, reorder_level - units_in_stock - units_on_order AS deficit FROM
+      public.products WHERE discontinued = 0 AND units_in_stock + units_on_order < reorder_level)
+
+      SELECT COUNT(*) FROM s FULL JOIN gold.products_needing_restock g ON g.product_id = s.id WHERE s.id IS NULL
+      OR g.product_id IS NULL OR g.deficit <> s.deficit'
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: product_id
+    logicalType: integer
+    physicalType: smallint
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Produto.
+  - name: produto
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Nome.
+  - name: fornecedor
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Fornecedor.
+  - name: estoque_atual
+    logicalType: integer
+    physicalType: smallint
+    required: true
+    description: Unidades em estoque.
+  - name: em_pedido
+    logicalType: integer
+    physicalType: smallint
+    required: true
+    description: Unidades já pedidas.
+  - name: ponto_de_reposicao
+    logicalType: integer
+    physicalType: smallint
+    required: true
+    description: Nível de reposição.
+  - name: deficit
+    logicalType: integer
+    physicalType: smallint
+    required: true
+    description: Ponto de reposição menos estoque e em pedido.

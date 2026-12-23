@@ -1,4 +1,4 @@
-# Subir (no WSL, nesta pasta):  LAKE_VIEW_ROOT=$(wslpath -m ../../lake) docker compose up -d --build
+# Subir (no WSL, nesta pasta):  docker compose up -d --build
 # UI: http://localhost:8080 (sem login: ambiente local)
 services:
   airflow:
@@ -17,7 +17,7 @@ services:
       AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
       PGHOST: host.docker.internal      # o PostgreSQL do Windows, visto de dentro do container
       SQLCMDSERVER: host.docker.internal,1433   # o SQL Server do Windows (usuário e senha vêm do .env)
-      LAKE_VIEW_ROOT: ${LAKE_VIEW_ROOT:-}   # caminho do lake no Windows, gravado nas views do lake/lake.duckdb
+      LAKE_VIEW_ROOT: ${LAKE_VIEW_ROOT:-${PWD}/../../lake}   # o lake no host (/mnt/c/... vira C:/...), gravado nas views do lake/lake.duckdb
     extra_hosts: ["host.docker.internal:host-gateway"]
 volumes:
   airflow-home:

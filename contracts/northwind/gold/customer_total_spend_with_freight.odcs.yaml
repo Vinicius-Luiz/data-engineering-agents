@@ -1,0 +1,91 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: northwind-ouro-customer_total_spend_with_freight
+version: 0.1.0
+name: northwind - ouro - customer_total_spend_with_freight
+status: draft
+description:
+  purpose: 'Total gasto por cliente: produtos, frete e soma dos dois.'
+  usage: Consumo analítico pelo DuckDB. Gerada por pipelines/gold_build.py a partir da prata.
+  limitations: Clientes sem pedido não aparecem.
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  format: parquet
+  path: lake/gold/northwind/gold.customer_total_spend_with_freight/load_date=*/data.parquet
+schema:
+- name: customer_total_spend_with_freight
+  physicalName: gold.customer_total_spend_with_freight
+  physicalType: table
+  description: 'Total gasto por cliente: produtos, frete e soma dos dois.'
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/northwind/customer_total_spend_with_freight.sql
+  quality:
+  - id: customer_total_spend_with_freight_tem_linhas
+    name: Tabela não vazia
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: customer_total_spend_with_freight_grao_unico
+    name: Uma linha por cliente, pais
+    metric: duplicateValues
+    arguments:
+      properties:
+      - cliente
+      - pais
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: gasto_cliente_confere_prata
+    name: Pedidos, produtos e frete por cliente conferem com a prata
+    description: 'Reconciliação com a prata. Observado em 2026-12-23, após a correção da receita: 0 divergências.'
+    type: sql
+    query: 'WITH s AS (SELECT c.company_name AS cliente, c.country AS pais, COUNT(*) AS pedidos, SUM(i.v) AS produtos,
+      SUM(o.freight) AS frete FROM public.customers c JOIN public.orders o ON o.customer_id = c.customer_id JOIN
+      (SELECT order_id, SUM(unit_price * quantity * (1 - discount)) AS v FROM public.order_details GROUP BY order_id)
+      i ON i.order_id = o.order_id GROUP BY c.company_name, c.country)
+
+      SELECT COUNT(*) FROM s FULL JOIN gold.customer_total_spend_with_freight g ON g.cliente = s.cliente AND g.pais
+      = s.pais WHERE s.cliente IS NULL OR g.cliente IS NULL OR g.total_pedidos <> s.pedidos OR ABS(g.total_produtos
+      - s.produtos) >= 1 OR ABS(g.total_frete - s.frete) >= 1 OR ABS(g.total_gasto - s.produtos - s.frete) >= 1'
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: cliente
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Nome da empresa cliente.
+  - name: pais
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 2
+    description: País do cliente.
+  - name: total_pedidos
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Pedidos do cliente.
+  - name: total_produtos
+    logicalType: number
+    physicalType: decimal(12,2)
+    required: true
+    description: Itens com desconto.
+  - name: total_frete
+    logicalType: number
+    physicalType: decimal(12,2)
+    required: true
+    description: Frete dos pedidos.
+  - name: total_gasto
+    logicalType: number
+    physicalType: decimal(12,2)
+    required: true
+    description: Produtos mais frete.

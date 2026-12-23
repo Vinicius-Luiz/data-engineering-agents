@@ -1,11 +1,11 @@
 """DAG do lake do StackOverflow2010: cada camada grava, passa no portão e só então ganha as views no lake/lake.duckdb.
 
-bronze → portao_bronze → views_bronze
-                       → prata → portao_prata → views_prata
-                                              → ouro → portao_ouro → views_ouro
+bronze [ ] → portao_bronze → views_bronze [ ] → prata [ ] → portao_prata → views_prata [ ]
+           → ouro [ ] → portao_ouro → views_ouro [ ]
 
-Cada camada é uma task mapeada (.expand), uma instância por tabela do contrato (bronze e prata) ou por
-receita (ouro); a lista sai do contrato e de pipelines/gold/, então tabela nova vira task nova sem mexer aqui.
+Cada camada e as suas views são tasks mapeadas (.expand, o [ ] acima), uma instância por tabela do contrato
+(bronze e prata) ou por receita (ouro); a lista sai do contrato e de pipelines/gold/, então tabela nova vira task
+nova sem mexer aqui. As views gravam todas o mesmo lake/lake.duckdb, por isso rodam uma de cada vez.
 As tasks só chamam os jobs de pipelines/: nenhuma lógica de ETL mora na DAG.
 
 Portão: pipelines/contract_gate.py roda o SQL do contrato na camada recém-gravada. Falha de severidade error
@@ -14,7 +14,7 @@ para a DAG (sem retry); warning e problema conhecido (id citado no limitations d
 Sem deferrable/reschedule: esses modos liberam o worker enquanto uma task ESPERA algo externo (sensor, job
 remoto). Aqui toda task é Python trabalhando, do início ao fim, e não há nada a esperar.
 
-Formato que o dag-review confere em DAGs de outros bancos (.claude/skills/dag-review/SKILL.md).
+Formato conferido pelo dag-review (.claude/skills/dag-review/SKILL.md); referência: db_employees.py.
 """
 
 from __future__ import annotations
@@ -96,18 +96,26 @@ def lake_StackOverflow2010():
         import contract_gate
         run(contract_gate.main, ["--contract", contrato, "--layer", camada, "--database", DATABASE])
 
-    @task
-    def views(camada: str) -> None:
+    @task(map_index_template="{{ tabela }}", max_active_tis_per_dag=1)   # 1 por vez: todas gravam o lake.duckdb
+    def views(camada: str, tabela: str) -> None:
         import lake_views
-        run(lake_views.main, ["--database", DATABASE, "--layer", camada])   # caminho do Windows nas views: env LAKE_VIEW_ROOT
+        label(tabela)
+        run(lake_views.main, ["--database", DATABASE, "--layer", camada, "--table", tabela])   # caminho do Windows: env LAKE_VIEW_ROOT
 
-    lista = tabelas()
-    b, p, o = bronze.expand(tabela=lista), prata.expand(tabela=lista), ouro.expand(tabela=receitas())
-    # Cada camada: grava → portão → views da camada. A próxima camada sai do portão, não das views
-    # (DBeaver segurando o lake.duckdb não para os dados).
-    b >> portao.override(task_id="portao_bronze")(str(CONTRACT), "bronze") >> [views.override(task_id="views_bronze")("bronze"), p]
-    p >> portao.override(task_id="portao_prata")(str(CONTRACT), "silver") >> [views.override(task_id="views_prata")("silver"), o]
-    o >> portao.override(task_id="portao_ouro")(str(CONTRACT_GOLD), "gold") >> views.override(task_id="views_ouro")("gold")
+    lista, lista_ouro = tabelas(), receitas()
+    # Cada camada: grava → portão → views da camada → próxima camada. DBeaver segurando o lake.duckdb faz a
+    # views falhar e a próxima camada esperar: feche a conexão e limpe a task.
+    (
+        bronze.expand(tabela=lista)
+        >> portao.override(task_id="portao_bronze")(str(CONTRACT), "bronze")
+        >> views.override(task_id="views_bronze").partial(camada="bronze").expand(tabela=lista)
+        >> prata.expand(tabela=lista)
+        >> portao.override(task_id="portao_prata")(str(CONTRACT), "silver")
+        >> views.override(task_id="views_prata").partial(camada="silver").expand(tabela=lista)
+        >> ouro.expand(tabela=lista_ouro)
+        >> portao.override(task_id="portao_ouro")(str(CONTRACT_GOLD), "gold")
+        >> views.override(task_id="views_ouro").partial(camada="gold").expand(tabela=lista_ouro)
+    )
 
 
 lake_StackOverflow2010()

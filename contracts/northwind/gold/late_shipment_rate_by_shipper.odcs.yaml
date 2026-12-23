@@ -1,0 +1,85 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: northwind-ouro-late_shipment_rate_by_shipper
+version: 0.1.0
+name: northwind - ouro - late_shipment_rate_by_shipper
+status: draft
+description:
+  purpose: Taxa de atraso no envio por transportadora, sobre os pedidos já enviados.
+  usage: Consumo analítico pelo DuckDB. Gerada por pipelines/gold_build.py a partir da prata.
+  limitations: Pedidos ainda não enviados ficam fora, mesmo que já vencidos.
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  format: parquet
+  path: lake/gold/northwind/gold.late_shipment_rate_by_shipper/load_date=*/data.parquet
+schema:
+- name: late_shipment_rate_by_shipper
+  physicalName: gold.late_shipment_rate_by_shipper
+  physicalType: table
+  description: Taxa de atraso no envio por transportadora, sobre os pedidos já enviados.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/northwind/late_shipment_rate_by_shipper.sql
+  quality:
+  - id: late_shipment_rate_by_shipper_tem_linhas
+    name: Tabela não vazia
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: late_shipment_rate_by_shipper_grao_unico
+    name: Uma linha por shipper_id
+    metric: duplicateValues
+    arguments:
+      properties:
+      - shipper_id
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: atraso_transportadora_confere_prata
+    name: Enviados e atrasados por transportadora conferem com a prata
+    description: 'Medido em 2026-12-23: 0 divergências.'
+    type: sql
+    query: 'WITH s AS (SELECT ship_via AS id, COUNT(*) AS env, COUNT(*) FILTER (WHERE shipped_date > required_date)
+      AS atr FROM public.orders WHERE shipped_date IS NOT NULL GROUP BY ship_via)
+
+      SELECT COUNT(*) FROM s FULL JOIN gold.late_shipment_rate_by_shipper g ON g.shipper_id = s.id WHERE s.id IS
+      NULL OR g.shipper_id IS NULL OR g.pedidos_enviados <> s.env OR g.pedidos_atrasados <> s.atr'
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: shipper_id
+    logicalType: integer
+    physicalType: smallint
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Transportadora.
+  - name: transportadora
+    logicalType: string
+    physicalType: varchar
+    required: true
+    description: Nome.
+  - name: pedidos_enviados
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Pedidos com data de envio.
+  - name: pedidos_atrasados
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Enviados depois da data requerida.
+  - name: pct_atraso
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Percentual de atrasados.
+  - name: media_dias_ate_envio
+    logicalType: number
+    physicalType: double
+    required: true
+    description: Dias entre pedido e envio.

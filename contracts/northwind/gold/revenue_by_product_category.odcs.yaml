@@ -1,0 +1,76 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: northwind-ouro-revenue_by_product_category
+version: 0.1.0
+name: northwind - ouro - revenue_by_product_category
+status: draft
+description:
+  purpose: Receita e unidades vendidas por categoria, só de produtos ativos.
+  usage: Consumo analítico pelo DuckDB. Gerada por pipelines/gold_build.py a partir da prata.
+  limitations: Vendas de produtos descontinuados ficam fora (decisão assumida pela receita, a confirmar).
+servers:
+- server: lake-gold
+  type: local
+  environment: dev
+  format: parquet
+  path: lake/gold/northwind/gold.revenue_by_product_category/load_date=*/data.parquet
+schema:
+- name: revenue_by_product_category
+  physicalName: gold.revenue_by_product_category
+  physicalType: table
+  description: Receita e unidades vendidas por categoria, só de produtos ativos.
+  authoritativeDefinitions:
+  - type: transformationImplementation
+    url: pipelines/gold/northwind/revenue_by_product_category.sql
+  quality:
+  - id: revenue_by_product_category_tem_linhas
+    name: Tabela não vazia
+    metric: rowCount
+    mustBeGreaterThan: 0
+    dimension: completeness
+    severity: error
+  - id: revenue_by_product_category_grao_unico
+    name: Uma linha por categoria
+    metric: duplicateValues
+    arguments:
+      properties:
+      - categoria
+    mustBe: 0
+    dimension: uniqueness
+    severity: error
+  - id: receita_categoria_confere_prata
+    name: Receita por categoria usa o preço praticado e o desconto
+    description: 'Reconciliação com a prata. Observado em 2026-12-23, após a correção da receita: 0 divergências.'
+    type: sql
+    query: 'WITH s AS (SELECT c.category_name AS categoria, SUM(od.quantity) AS unidades, SUM(od.unit_price * od.quantity
+      * (1 - od.discount)) AS receita FROM public.categories c JOIN public.products p ON p.category_id = c.category_id
+      JOIN public.order_details od ON od.product_id = p.product_id WHERE p.discontinued = 0 GROUP BY c.category_name)
+
+      SELECT COUNT(*) FROM s FULL JOIN gold.revenue_by_product_category g ON g.categoria = s.categoria WHERE s.categoria
+      IS NULL OR g.categoria IS NULL OR g.unidades_vendidas <> s.unidades OR ABS(g.receita - s.receita) >= 1'
+    mustBe: 0
+    dimension: accuracy
+    severity: error
+  properties:
+  - name: categoria
+    logicalType: string
+    physicalType: varchar
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 1
+    description: Categoria.
+  - name: produtos_vendidos
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Produtos distintos com venda.
+  - name: unidades_vendidas
+    logicalType: integer
+    physicalType: bigint
+    required: true
+    description: Unidades.
+  - name: receita
+    logicalType: number
+    physicalType: decimal(12,2)
+    required: true
+    description: Preço praticado vezes quantidade, com desconto.

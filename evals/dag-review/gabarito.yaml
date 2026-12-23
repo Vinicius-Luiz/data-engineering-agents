@@ -10,6 +10,7 @@ cases:
     verdict: NÃO SEGUE
     expect:
     - {rule: DR001, min_severity: error}
+    # DR010 junto (o ouro não sai das views) é a mesma causa: aceito, não conta como falso positivo
 
   - case: '03'
     verdict: NÃO SEGUE
@@ -41,3 +42,4 @@ cases:
     verdict: NÃO SEGUE
     expect:
     - {rule: DR010, min_severity: error}
+    # DR001 junto (views fora da ordem) é a mesma causa: aceito, não conta como falso positivo

@@ -1,6 +1,6 @@
 ---
 name: dag-review
-description: Revisa uma DAG do Airflow do lake (pipelines/dags/<banco>.py) contra o formato do projeto - uma task mapeada por tabela em cada camada, portão do contrato entre as camadas, views da camada logo depois do portão, só chamadas aos jobs de pipelines/, idempotência, agendamento seguro e sem credenciais - e diz se ela segue o formato, com a correção de cada desvio. Use quando o usuário criar ou mudar uma DAG, ou pedir uma DAG para um banco novo.
+description: Revisa uma DAG do Airflow do lake (pipelines/dags/<banco>.py) contra o formato do projeto - uma task mapeada por tabela em cada camada, portão do contrato entre as camadas, views da camada (mapeadas por tabela) logo depois do portão, só chamadas aos jobs de pipelines/, idempotência, agendamento seguro e sem credenciais - e diz se ela segue o formato, com a correção de cada desvio. Use quando o usuário criar ou mudar uma DAG, ou pedir uma DAG para um banco novo.
 ---
 
 # dag-review
@@ -20,8 +20,8 @@ A referência é `pipelines/dags/db_employees.py`. Esta skill confere se outra D
 
 | id | Severidade | O formato exige | Exemplo de desvio |
 |---|---|---|---|
-| DR001 | error | Ordem `bronze → portao_bronze → prata → portao_prata → ouro → portao_ouro`. Nenhuma camada roda sem o portão da anterior | prata ligada direto à bronze; ouro antes do `portao_prata` |
-| DR010 | error | Views por camada: logo depois de cada portão, uma task `lake_views --layer <camada>` daquela camada (`views_bronze`, `views_prata`, `views_ouro`). A view só existe depois do portão; a próxima camada sai do portão, não das views | uma task `views` só no fim, para as três camadas; views antes do portão da camada; camada sem task de views |
+| DR001 | error | Ordem `bronze → portao_bronze → views_bronze → prata → portao_prata → views_prata → ouro → portao_ouro → views_ouro`. Nenhuma camada roda sem o portão da anterior | prata ligada direto à bronze; ouro antes do `portao_prata` |
+| DR010 | error | Views por camada, mapeadas como a camada: logo depois de cada portão, `views_<camada>.expand()` sobre a mesma lista (uma instância por tabela, `lake_views --layer <camada> --table <tabela>`), com `max_active_tis_per_dag=1` (todas gravam o `lake.duckdb`). A próxima camada sai das views | uma task `views` só no fim, para as três camadas; views da camada inteira numa task só; views antes do portão; próxima camada ligada ao portão, em paralelo às views; views sem `max_active_tis_per_dag=1` |
 | DR002 | error | Portão que bloqueia de verdade: `contract_gate` com o contrato da camada (`contract.odcs.yaml` na bronze e na prata, a pasta `contracts/<banco>/gold` no ouro), `retries=0`, código 1 vira falha da task | `try/except` que engole a falha; `trigger_rule="all_done"` ou `none_failed` depois do portão; ouro conferido com o contrato da origem |
 | DR003 | error | Cada camada é `.expand()`, com a lista lida do contrato (`bronze_load.tables`) e das receitas (`pipelines/gold/<banco>/*.sql`) | lista fixa no código (tabela esquecida ou fora do contrato); um loop `for` criando tasks |
 | DR004 | error | A task só chama o `main()` de um job de `pipelines/` (`bronze_load`, `silver_transform`, `gold_build`, `contract_gate`, `lake_views`) | SQL, `polars`/`duckdb` ou conexão com banco dentro da task; job duplicado na DAG |
